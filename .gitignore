@@ -21,3 +21,4 @@ frontend/dist/
 datasets/
 .DS_Store
 !examples/*.log
+dump.rdb
