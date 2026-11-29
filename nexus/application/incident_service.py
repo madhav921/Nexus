@@ -567,7 +567,7 @@ class RemediationService:
         )
         if hyp is None:
             raise NotFoundError("hypothesis not found in the incident report")
-        plan = plan_remediation(hyp, [])
+        plan = plan_remediation(hyp, [], inc.id)
         rows = []
         async with self.c.db.session() as s:
             for a in plan.actions:

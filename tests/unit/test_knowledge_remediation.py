@@ -72,3 +72,10 @@ async def test_execution_requires_approval_and_executors_are_restricted():
     assert out.execution_status.value == "failed" and "disabled" in out.execution_output
     ok, msg = await DockerExecutor(["cart"]).execute(action, datetime.now(UTC) - timedelta(seconds=1))
     assert not ok and "not in NEXUS_DOCKER_ALLOWED_CONTAINERS" in msg
+
+
+def test_action_ids_are_scoped_per_investigation():
+    h = _hyp(IncidentCategory.SERVICE_CRASH, "payment")
+    a = plan_remediation(h, [], "inv-a").actions[0].action_id
+    b = plan_remediation(h, [], "inv-b").actions[0].action_id
+    assert a != b and a == plan_remediation(h, [], "inv-a").actions[0].action_id

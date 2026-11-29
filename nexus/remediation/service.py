@@ -131,7 +131,8 @@ PLAYBOOK: dict[IncidentCategory, list[tuple[RemediationActionType, RiskLevel, li
 }
 
 
-def plan_remediation(hyp: RootCauseHypothesis, runbook_refs: list[str]) -> RemediationPlan:
+def plan_remediation(hyp: RootCauseHypothesis, runbook_refs: list[str], scope: str = "") -> RemediationPlan:
+    """``scope`` (investigation or incident id) makes action ids unique across incidents and tenants."""
     notes = ["All actions require explicit human approval before execution."]
     if hyp.component is None or hyp.category not in PLAYBOOK:
         return RemediationPlan(
@@ -146,7 +147,7 @@ def plan_remediation(hyp: RootCauseHypothesis, runbook_refs: list[str]) -> Remed
         aid = (
             "act_"
             + hashlib.sha1(
-                f"{hyp.hypothesis_id}{action_type}{hyp.component}".encode(), usedforsecurity=False
+                f"{scope}|{hyp.hypothesis_id}|{action_type}|{hyp.component}".encode(), usedforsecurity=False
             ).hexdigest()[:12]
         )
         params: dict[str, Any] = {}

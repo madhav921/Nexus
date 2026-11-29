@@ -24,6 +24,11 @@ def settings(tmp_path: Path) -> Settings:
         auth_rate_limit_per_minute=1000,
         api_rate_limit_per_minute=10000,
         investigation_deadline_seconds=120,
+        # isolate unit/API tests from CI job env (NEXUS_REDIS_URL etc.)
+        redis_url=None,
+        task_backend="inline",
+        telemetry_backend="sql",
+        investigation_model="",
     )
 
 

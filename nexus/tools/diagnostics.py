@@ -257,7 +257,7 @@ class ToolDeps:
     knowledge: KnowledgeBase | None = None
     static_topology: list[tuple[str, str]] = field(default_factory=list)
     create_incident: Callable[[str, CreateIncidentIn], Awaitable[str]] | None = None
-    plan_remediation: Callable[[RootCauseHypothesis, list[str]], RemediationPlan] | None = None
+    plan_remediation: Callable[[RootCauseHypothesis, list[str], str], RemediationPlan] | None = None
     verify: Callable[[ToolContext, VerifyRecoveryIn], Awaitable[VerificationResult]] | None = None
     known_services: set[str] = field(default_factory=set)
 
@@ -545,7 +545,7 @@ async def generate_remediation_plan(ctx: ToolContext, a: RemediationPlanIn) -> R
     fn = _deps(ctx).plan_remediation
     if fn is None:
         raise ToolError("generate_remediation_plan", "remediation planner not configured", code="unavailable")
-    return fn(a.hypothesis, a.runbook_refs)
+    return fn(a.hypothesis, a.runbook_refs, ctx.investigation_id or "")
 
 
 async def verify_recovery(ctx: ToolContext, a: VerifyRecoveryIn) -> VerificationResult:

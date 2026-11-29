@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 import uuid
 from collections import defaultdict, deque
@@ -11,6 +12,8 @@ from typing import Any
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from nexus.observability.logging import correlation_id
+
+log = logging.getLogger(__name__)
 
 SECURITY_HEADERS = [
     (b"x-content-type-options", b"nosniff"),
@@ -159,8 +162,8 @@ class RateLimiter:
                 if n == 1:
                     await self.redis.expire(bucket, 70)
                 return int(n) <= limit
-            except Exception:  # noqa: S110 - fall back to the in-process window when Redis is unavailable
-                pass
+            except Exception as exc:  # fall back to the in-process window when Redis is unavailable
+                log.warning("rate limiter falling back to in-process window: %s", type(exc).__name__)
         now = time.monotonic()
         q = self.windows[key]
         while q and q[0] < now - 60:
