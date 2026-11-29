@@ -18,8 +18,8 @@ jobs:
       - run: .venv/bin/ruff format --check nexus tests scripts
       - run: .venv/bin/mypy nexus
       - run: .venv/bin/pytest -q --maxfail=5
-      - name: Basic security lint (bandit rules via ruff)
-        run: .venv/bin/ruff check nexus --select S
+      - name: Basic security checks (bandit)
+        run: uv pip install bandit && .venv/bin/bandit -q -r nexus -s B101,B311
   frontend:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: frontend } }

@@ -14,13 +14,15 @@ WORKDIR /app
 RUN python -m venv /venv
 COPY pyproject.toml README.md ./
 COPY nexus ./nexus
-RUN /venv/bin/pip install --upgrade pip && /venv/bin/pip install .
+RUN /venv/bin/pip install --upgrade pip setuptools && /venv/bin/pip install .
 
 # ---- runtime (non-root)
 FROM python:3.12-slim AS runtime
 ENV PATH=/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 NEXUS_LOG_JSON=true
 RUN groupadd --system nexus && useradd --system --gid nexus --home /app --shell /usr/sbin/nologin nexus \
-    && apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+    && apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir --upgrade pip setuptools
 WORKDIR /app
 COPY --from=builder /venv /venv
 COPY --chown=nexus:nexus nexus ./nexus
