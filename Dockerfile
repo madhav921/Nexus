@@ -22,7 +22,8 @@ ENV PATH=/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 NEXUS_LOG_
 RUN groupadd --system nexus && useradd --system --gid nexus --home /app --shell /usr/sbin/nologin nexus \
     && apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir --upgrade pip setuptools
+    && pip install --no-cache-dir --upgrade pip setuptools \
+    && rm -f /usr/local/lib/python3.12/ensurepip/_bundled/setuptools-*.whl
 WORKDIR /app
 COPY --from=builder /venv /venv
 COPY --chown=nexus:nexus nexus ./nexus
