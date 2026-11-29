@@ -10,8 +10,8 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 - [x] FastAPI app factory, routers, central error handling, correlation IDs, health/readiness
 - [x] SQLAlchemy 2 async models (tenant-scoped), SQLite (lite) + PostgreSQL
 - [x] Alembic migrations (initial schema incl. pgvector extension) verified against PostgreSQL 16 + pgvector (upgrade/check/downgrade/upgrade)
-- [~] Dockerfile (multi-stage, non-root) and root docker-compose.yml — compose validated with `docker compose config`; image build not run locally (Docker Hub unreachable in build env) — verify in CI
-- [~] CI workflow (ruff, format, mypy, pytest, frontend lint/build, basic security) — all steps pass locally; first GitHub run pending
+- [x] Dockerfile (multi-stage, non-root) and root docker-compose.yml — image builds in GitHub Actions; compose validated
+- [x] CI workflow (ruff, format, mypy, pytest, frontend lint/build, bandit) — green on GitHub
 
 ## Phase 2 — Real telemetry
 - [x] Canonical event schema, quarantine of malformed records
@@ -58,7 +58,7 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 - [x] OpenTelemetry spans for agents/tools/LLM; Langfuse via OTLP
 - [~] Langfuse compose profile and OTLP export wiring — trace export not yet observed in a running Langfuse
 - [ ] DeepEval / Ragas semantic evaluations (only when LLM credentials are available)
-- [~] evaluation.yml workflow publishing reports as artifacts (benchmark command verified locally)
+- [x] evaluation.yml workflow publishing reports as artifacts — green on GitHub
 
 ## Phase 9 — Frontend
 - [x] React + TypeScript (Vite) app: login, dashboard, incident list/detail, timeline, evidence explorer,
@@ -70,9 +70,10 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 ## Phase 10 — Production readiness
 - [x] Celery worker path verified locally (Redis + Postgres, `scripts/celery_smoke.py`)
 - [~] Kafka profile + consumer (`nexus/ingestion/kafka_consumer.py`) — message parsing unit-tested; broker run pending
-- [ ] Check first GitHub Actions runs (ci, integration, security, evaluation) and fix any failures
+- [~] GitHub Actions: ci, integration and evaluation are green; security is green except Trivy, which still finds one
+      setuptools 70.3.0 copy (CVE-2025-47273) in the image — the workflow now prints its path; remove it in the Dockerfile
 - [ ] UI: hide approve buttons once an investigation has resumed/finished; show investigation history list
-- [~] integration.yml (Postgres + Redis, migrations, API, workflow, Celery smoke) — each step run locally; first GitHub run pending
+- [x] integration.yml (Postgres + Redis, migrations, API, workflow, Celery smoke) — green on GitHub
 - [~] security.yml (pip-audit, npm audit, gitleaks, bandit, trivy) and docker-publish.yml (GHCR, tags) — first GitHub run pending
 - [x] README + docs/ARCHITECTURE, SYSTEM_DESIGN, AGENT_DESIGN, DATA_PIPELINE, SECURITY, EVALUATION, DEPLOYMENT,
       CONTRIBUTING with Mermaid diagrams

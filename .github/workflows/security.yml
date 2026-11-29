@@ -37,4 +37,8 @@ jobs:
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" aquasec/trivy:latest image \
             --severity CRITICAL,HIGH --ignore-unfixed --no-progress --format json -o /out/trivy.json nexus:scan
           jq -r '.Results[] | .Target as $t | (.Vulnerabilities // [])[] | "\($t)\t\(.PkgName) \(.InstalledVersion) -> \(.FixedVersion)\t\(.VulnerabilityID)\t\(.PkgPath // "")"' trivy.json | tee findings.txt
-          test ! -s findings.txt
+          if [ -s findings.txt ]; then
+            echo "Locating flagged python packages inside the image:"
+            docker run --rm --entrypoint sh nexus:scan -c "find / -xdev \( -name 'setuptools-*' -o -name '*.dist-info' -path '*setuptools*' \) 2>/dev/null"
+            exit 1
+          fi
