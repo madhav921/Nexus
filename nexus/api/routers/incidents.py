@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Query, Request, status
@@ -74,7 +75,18 @@ async def get_report(incident_id: str, p: PrincipalDep, services: ServicesDep) -
     inc = await services.incidents.get(p, incident_id)
     if not inc.report:
         raise NotFoundError("no report yet — the investigation has not completed")
-    return inc.report
+    report = dict(inc.report)
+    live = {a.id: a for a in await services.remediation.list_actions(p, None, 500) if a.incident_id == inc.id}
+    if report.get("remediation"):
+        for action in report["remediation"].get("actions", []):
+            rec = live.get(action["action_id"])
+            if rec is not None:  # approvals/executions happen after the report snapshot was written
+                action["approval_status"], action["execution_status"] = (
+                    rec.approval_status,
+                    rec.execution_status,
+                )
+                action["execution_output"] = rec.execution_output
+    return report
 
 
 @router.get("/incidents/{incident_id}/timeline")
@@ -96,6 +108,28 @@ async def get_evidence(
     return PageOut(
         items=[EvidenceOut.model_validate(r) for r in rows], total=total, limit=page.limit, offset=page.offset
     )
+
+
+@router.get("/incidents/{incident_id}/investigations", response_model=list[InvestigationOut])
+async def incident_investigations(
+    incident_id: str, p: PrincipalDep, services: ServicesDep
+) -> list[InvestigationOut]:
+    rows = await services.investigations.for_incident(p, incident_id)
+    return [InvestigationOut.model_validate(r) for r in rows]
+
+
+@router.get("/topology")
+async def topology(start: datetime, end: datetime, p: PrincipalDep, services: ServicesDep) -> dict[str, Any]:
+    """Service dependency graph (declared + observed in traces) for a window."""
+    from nexus.tools.registry import ToolBudget, ToolContext
+
+    engine = services.container.engine
+    rt = engine.runtime(p.tenant_id, p.user_id, p.role, "topology-ui")
+    ctx = ToolContext(
+        tenant_id=p.tenant_id, actor=p.user_id, role=p.role, deps=rt.tool_ctx.deps, budget=ToolBudget(1)
+    )
+    out = await engine.tools.call("get_service_topology", {"start": start, "end": end}, ctx)
+    return out.model_dump(mode="json")
 
 
 inv_router = APIRouter(prefix="/api/v1/investigations", tags=["investigations"])

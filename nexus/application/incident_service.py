@@ -233,6 +233,24 @@ class InvestigationService:
             raise NotFoundError("investigation not found")
         return inv
 
+    async def for_incident(self, p: Principal, incident_id: str) -> list[Investigation]:
+        await self.incidents.get(p, incident_id)
+        async with self.c.db.session() as s:
+            rows = (
+                (
+                    await s.execute(
+                        select(Investigation)
+                        .where(
+                            Investigation.incident_id == incident_id, Investigation.tenant_id == p.tenant_id
+                        )
+                        .order_by(Investigation.created_at.desc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return list(rows)
+
     async def events(
         self, p: Principal, investigation_id: str, after_id: int = 0
     ) -> list[InvestigationEvent]:
@@ -330,6 +348,8 @@ class InvestigationService:
                     raise NotFoundError("investigation not found")
                 if inv.status in TERMINAL:
                     return inv.status
+                if resume_value is not None and inv.status not in ("awaiting_approval", "remediating"):
+                    return inv.status  # approval already consumed by another resume
                 if inv.cancel_requested:
                     inv.status = "cancelled"
                     return "cancelled"
@@ -512,6 +532,27 @@ class RemediationService:
             raise NotFoundError("remediation action not found")
         return row
 
+    async def list_actions(
+        self, p: Principal, status: str | None, limit: int
+    ) -> list[RemediationActionRecord]:
+        conds = [RemediationActionRecord.tenant_id == p.tenant_id]
+        if status:
+            conds.append(RemediationActionRecord.approval_status == status)
+        async with self.c.db.session() as s:
+            rows = (
+                (
+                    await s.execute(
+                        select(RemediationActionRecord)
+                        .where(*conds)
+                        .order_by(RemediationActionRecord.created_at.desc())
+                        .limit(limit)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return list(rows)
+
     async def propose(
         self, p: Principal, incident_id: str, hypothesis_id: str | None
     ) -> list[RemediationActionRecord]:
@@ -575,8 +616,12 @@ class RemediationService:
                         )
                     )
                 ).scalar_one()
-                if inv is not None and inv.status == "awaiting_approval" and pending == 0:
+                # resume as soon as one action is approved (undecided actions are never executed) or all are rejected
+                if inv is not None and inv.status == "awaiting_approval" and (approve or pending == 0):
                     resume_id = inv.id
+                    inv.status = (
+                        "remediating"  # claimed in the same transaction: later decisions won't resume twice
+                    )
             row = rec
         await self.c.audit.record(
             p.tenant_id,

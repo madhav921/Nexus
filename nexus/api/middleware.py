@@ -178,7 +178,8 @@ class RateLimiter:
         if self.redis is None and "app" in scope:
             svc = getattr(scope["app"].state, "services", None)
             self.redis = svc.container.redis if svc is not None else None
-        bucket = "auth" if path.startswith("/api/v1/auth/") else "api"
+        # strict limit only on credential-guessing surfaces; token refresh/logout use the general bucket
+        bucket = "auth" if path in ("/api/v1/auth/login", "/api/v1/auth/register") else "api"
         if not await self._hit(f"{bucket}:{self._client(scope)}", self.limits[bucket]):
             await _json(
                 send,

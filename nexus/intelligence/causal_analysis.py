@@ -281,7 +281,18 @@ class EvidenceIndex:
 
     def match(self, clause: Clause, component: str, graph: ServiceGraph) -> list[TelemetryEvidence]:
         if clause.scope == "self":
-            return self.by_tag_service.get((clause.tag, component), [])
+            # A log line that names a failing dependency is evidence about that dependency, not about the
+            # service that merely reported it (e.g. a caller echoing "payment: connection refused").
+            return [
+                e
+                for e in self.by_tag_service.get((clause.tag, component), [])
+                if not (
+                    e.signal.value == "log"
+                    and clause.tag.startswith("log:sig:")
+                    and isinstance(e.data.get("dependency"), str)
+                    and e.data["dependency"] != component
+                )
+            ]
         if clause.scope == "ref":
             return self.by_tag_ref.get((clause.tag, component), [])
         if clause.scope == "host":

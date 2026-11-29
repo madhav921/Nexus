@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import re
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, File, Form, UploadFile, status
@@ -39,6 +40,17 @@ async def propose_remediation(
 ) -> list[RemediationOut]:
     rows = await services.remediation.propose(p, body.incident_id, body.hypothesis_id)
     return [RemediationOut.model_validate(r) for r in rows]
+
+
+@router.get("/remediations", response_model=list[RemediationOut], tags=["remediation"])
+async def list_remediations(
+    p: PrincipalDep, services: ServicesDep, status: str | None = None, limit: int = 100
+) -> list[RemediationOut]:
+    if status not in (None, "pending", "approved", "rejected") or not 1 <= limit <= 500:
+        raise ValidationFailed("invalid status or limit")
+    return [
+        RemediationOut.model_validate(r) for r in await services.remediation.list_actions(p, status, limit)
+    ]
 
 
 @router.get("/remediations/{action_id}", response_model=RemediationOut, tags=["remediation"])
@@ -91,6 +103,28 @@ async def test_integration(
 async def list_tools(p: PrincipalDep, services: ServicesDep) -> list[dict[str, Any]]:
     """Typed diagnostic tools available to agents (and exposed through the MCP server)."""
     return services.container.engine.tools.definitions()
+
+
+@router.get("/network/findings", tags=["network"])
+async def network_findings(
+    start: datetime, end: datetime, p: PrincipalDep, services: ServicesDep
+) -> dict[str, Any]:
+    """Run the Zeek + Suricata analysers over a window (same typed tools the agents use, audited)."""
+    from nexus.tools.registry import ToolBudget, ToolContext, ToolError
+
+    engine = services.container.engine
+    rt = engine.runtime(p.tenant_id, p.user_id, p.role, "network-ui")
+    ctx = ToolContext(
+        tenant_id=p.tenant_id, actor=p.user_id, role=p.role, deps=rt.tool_ctx.deps, budget=ToolBudget(4)
+    )
+    out: dict[str, Any] = {}
+    for tool in ("query_zeek_events", "query_suricata_alerts"):
+        try:
+            res = await engine.tools.call(tool, {"start": start, "end": end, "limit": 20000}, ctx)
+            out[tool] = res.model_dump(mode="json")
+        except ToolError as exc:
+            raise ValidationFailed(str(exc)) from exc
+    return out
 
 
 # ---------------------------------------------------------------- knowledge
