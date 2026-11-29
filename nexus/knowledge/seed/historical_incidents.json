@@ -1,0 +1,301 @@
+[
+ {
+  "ref": "INC-2041",
+  "title": "Checkout 5xx after order-service pool hit max connections",
+  "summary": "Order API returned 503s; HikariPool reported connection timeouts after a marketing traffic spike.",
+  "services": [
+   "order-service",
+   "checkout"
+  ],
+  "root_cause_category": "db_connection_exhaustion",
+  "root_cause": "Connection pool too small for peak traffic; slow report query held connections.",
+  "resolution": "Raised pool from 20 to 60 and added statement timeout.",
+  "signatures": [
+   "HikariPool connection is not available",
+   "timeout acquiring connection"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2077",
+  "title": "Inventory DB too many clients",
+  "summary": "Postgres refused new connections: remaining connection slots reserved. Inventory service leaked connections in an error path.",
+  "services": [
+   "inventory",
+   "postgres"
+  ],
+  "root_cause_category": "db_connection_exhaustion",
+  "root_cause": "Connection leak on exception path.",
+  "resolution": "Restarted inventory, fixed leak, added pool metrics alert.",
+  "signatures": [
+   "too many clients",
+   "remaining connection slots are reserved"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2103",
+  "title": "Pricing service NullPointerException after release 5.2",
+  "summary": "Release 5.2 of pricing introduced NPE in currency conversion; downstream checkout failed.",
+  "services": [
+   "pricing",
+   "checkout"
+  ],
+  "root_cause_category": "deployment_regression",
+  "root_cause": "Null exchange-rate map after refactor.",
+  "resolution": "Rolled back to 5.1.9.",
+  "signatures": [
+   "NullPointerException",
+   "Cannot invoke"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2120",
+  "title": "Search regression after deploy",
+  "summary": "New search build threw TypeError on empty filters; frontend showed errors.",
+  "services": [
+   "search",
+   "frontend"
+  ],
+  "root_cause_category": "deployment_regression",
+  "root_cause": "Unhandled empty filter in new build.",
+  "resolution": "Rollback, added test.",
+  "signatures": [
+   "TypeError",
+   "undefined is not a function"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2150",
+  "title": "Payments gateway crash loop",
+  "summary": "Payment service panicked on malformed provider response and crash-looped; checkout saw connection refused.",
+  "services": [
+   "payments",
+   "checkout"
+  ],
+  "root_cause_category": "service_crash",
+  "root_cause": "Nil pointer dereference on unexpected provider payload.",
+  "resolution": "Restarted with hotfix guarding nil response.",
+  "signatures": [
+   "panic: runtime error",
+   "connection refused",
+   "exited with code 2"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2188",
+  "title": "Email worker segfault",
+  "summary": "Native library in email renderer segfaulted under load.",
+  "services": [
+   "email-worker"
+  ],
+  "root_cause_category": "service_crash",
+  "root_cause": "Native library bug.",
+  "resolution": "Pinned library version, restarted workers.",
+  "signatures": [
+   "SIGSEGV",
+   "segmentation fault"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2210",
+  "title": "Recommendation OOM kills",
+  "summary": "Recommendation pods were OOMKilled every ~30 minutes; memory grew linearly after enabling in-process cache.",
+  "services": [
+   "recommendation"
+  ],
+  "root_cause_category": "memory_leak",
+  "root_cause": "Unbounded in-process cache.",
+  "resolution": "Restarted pods, rolled back cache feature, added max size.",
+  "signatures": [
+   "OutOfMemoryError",
+   "OOMKilled",
+   "exit code 137"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2234",
+  "title": "Session service heap growth",
+  "summary": "Session service heap grew steadily over days until GC thrashing.",
+  "services": [
+   "session"
+  ],
+  "root_cause_category": "memory_leak",
+  "root_cause": "Listener registered per request and never removed.",
+  "resolution": "Fix deployed; heap flat.",
+  "signatures": [
+   "GC overhead limit exceeded",
+   "heap space"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2260",
+  "title": "Shipping quotes timing out",
+  "summary": "Quote provider latency increased 30x; shipping callers hit deadline exceeded.",
+  "services": [
+   "quote",
+   "shipping"
+  ],
+  "root_cause_category": "dependency_timeout",
+  "root_cause": "Third-party provider degradation.",
+  "resolution": "Added cache and circuit breaker; scaled quote workers.",
+  "signatures": [
+   "context deadline exceeded",
+   "504"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2291",
+  "title": "Frontend CPU pegged",
+  "summary": "Frontend at 100% CPU due to regex catastrophic backtracking on a crafted URL.",
+  "services": [
+   "frontend"
+  ],
+  "root_cause_category": "cpu_saturation",
+  "root_cause": "ReDoS in route matcher.",
+  "resolution": "Scaled out, patched regex.",
+  "signatures": [
+   "worker pool saturated",
+   "request timed out"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2302",
+  "title": "Cart cache outage",
+  "summary": "Redis primary for cart went down after AOF rewrite filled disk; cart returned errors.",
+  "services": [
+   "cart",
+   "redis-cart"
+  ],
+  "root_cause_category": "cache_failure",
+  "root_cause": "Disk full on cache node.",
+  "resolution": "Restarted Redis after freeing disk; added disk alert.",
+  "signatures": [
+   "redis: connection refused",
+   "LOADING Redis is loading"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2340",
+  "title": "Fraud consumer lag",
+  "summary": "Fraud-detection consumer lag reached 2M messages after a slow model update; rebalances looped.",
+  "services": [
+   "fraud-detection",
+   "kafka"
+  ],
+  "root_cause_category": "queue_consumer_lag",
+  "root_cause": "Slow per-message processing triggered rebalance storms.",
+  "resolution": "Restarted consumers with larger max.poll.interval and added consumers.",
+  "signatures": [
+   "rebalance in progress",
+   "consumer lag"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2366",
+  "title": "Currency misconfiguration",
+  "summary": "Environment variable renamed in config repo; currency service failed to start requests.",
+  "services": [
+   "currency"
+  ],
+  "root_cause_category": "config_error",
+  "root_cause": "Missing required setting after rename.",
+  "resolution": "Reverted config.",
+  "signatures": [
+   "missing required setting",
+   "invalid configuration"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2390",
+  "title": "DNS exfiltration from build agent",
+  "summary": "Build agent issued thousands of TXT queries with hex subdomains to an unknown domain.",
+  "services": [
+   "build-agent"
+  ],
+  "root_cause_category": "suspicious_dns",
+  "root_cause": "Compromised dependency exfiltrating secrets via DNS.",
+  "resolution": "Isolated host, rotated secrets.",
+  "signatures": [
+   "high entropy subdomains",
+   "TXT"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2411",
+  "title": "External port scan",
+  "summary": "An external address scanned the DMZ across thousands of ports; Suricata flagged ET SCAN.",
+  "services": [
+   "edge"
+  ],
+  "root_cause_category": "port_scan",
+  "root_cause": "Internet scanning.",
+  "resolution": "Blocked source at edge.",
+  "signatures": [
+   "ET SCAN",
+   "REJ"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2433",
+  "title": "Credential stuffing on login",
+  "summary": "Thousands of failed logins from a single IP followed by a successful login.",
+  "services": [
+   "auth",
+   "frontend"
+  ],
+  "root_cause_category": "brute_force_auth",
+  "root_cause": "Credential stuffing.",
+  "resolution": "Blocked IP, forced password reset, enabled MFA.",
+  "signatures": [
+   "401",
+   "login failed"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2450",
+  "title": "Log4Shell exploit attempts",
+  "summary": "Suricata alerted on log4j JNDI strings against the API gateway.",
+  "services": [
+   "api-gateway"
+  ],
+  "root_cause_category": "ids_alert",
+  "root_cause": "Opportunistic exploit attempts; service patched.",
+  "resolution": "Blocked sources, verified patch level.",
+  "signatures": [
+   "CVE-2021-44228",
+   "log4j"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ },
+ {
+  "ref": "INC-2479",
+  "title": "Workstation SMB fan-out",
+  "summary": "A workstation opened SMB sessions to 40 internal hosts within minutes.",
+  "services": [
+   "corp-network"
+  ],
+  "root_cause_category": "lateral_movement",
+  "root_cause": "Compromised workstation running a worm.",
+  "resolution": "Isolated host, reimaged.",
+  "signatures": [
+   "SMB",
+   "445"
+  ],
+  "source": "nexus-sample-postmortems (synthetic)"
+ }
+]
