@@ -20,6 +20,7 @@ from nexus.agents.analysis import aggregate, execute_and_verify, needs_more, rem
 from nexus.agents.specialists import SPECIALISTS, run_specialist
 from nexus.agents.triage import triage_agent
 from nexus.domain.investigation import IncidentContext, IncidentReport, RemediationPlan, VerificationResult
+from nexus.observability.tracing import set_attrs, tracer
 from nexus.orchestration.state import InvestigationRuntime, InvestigationState
 
 Node = Callable[[InvestigationState, Runtime[InvestigationRuntime]], Awaitable[dict[str, Any]]]
@@ -28,7 +29,10 @@ RETRY = RetryPolicy(max_attempts=2, initial_interval=0.5)
 
 def _wrap(fn: Callable[[InvestigationState, InvestigationRuntime], Awaitable[dict[str, Any]]]) -> Node:
     async def node(state: InvestigationState, runtime: Runtime[InvestigationRuntime]) -> dict[str, Any]:
-        return await fn(state, runtime.context)
+        with tracer.start_as_current_span(f"agent {fn.__name__}") as span:
+            set_attrs(span, {"nexus.node": fn.__name__, "nexus.iteration": state.get("iteration", 0),
+                             "nexus.investigation": runtime.context.tool_ctx.investigation_id})
+            return await fn(state, runtime.context)
 
     node.__name__ = fn.__name__
     return node
@@ -51,7 +55,9 @@ def route_specialists(state: InvestigationState) -> list[Send]:
 
 def _specialist(name: str) -> Node:
     async def node(state: InvestigationState, runtime: Runtime[InvestigationRuntime]) -> dict[str, Any]:
-        return await run_specialist(name, state, runtime.context)
+        with tracer.start_as_current_span(f"agent {name}") as span:
+            set_attrs(span, {"nexus.node": name, "nexus.iteration": state.get("iteration", 0)})
+            return await run_specialist(name, state, runtime.context)
 
     node.__name__ = f"{name}_agent"
     return node

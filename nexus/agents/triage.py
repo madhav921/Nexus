@@ -17,7 +17,7 @@ from nexus.domain.investigation import (
 from nexus.orchestration.state import InvestigationRuntime, InvestigationState
 from nexus.providers.interfaces import ChatMessage
 from nexus.security.prompt_safety import SYSTEM_GUARD, wrap_untrusted
-from nexus.tools.diagnostics import MetricAnomaliesOut, NetworkQueryOut, TopologyOut
+from nexus.tools.diagnostics import LogPatternsOut, MetricAnomaliesOut, NetworkQueryOut, TopologyOut
 from nexus.tools.registry import ToolError
 
 ENTRY_SERVICES = {"frontend", "frontend-proxy", "api-gateway", "gateway", "web"}
@@ -75,6 +75,16 @@ async def triage_agent(state: InvestigationState, rt: InvestigationRuntime) -> d
             rationale.append(f"{tool} unavailable: {exc}")
     affected = sorted({c.service for c in anoms.checks if c.anomalous and c.service})
     findings = [f for n in net for f in n.findings]
+    log_spike = False
+    if not anoms.checks:
+        # No metrics exported for this system: fall back to log error-rate change to size the incident.
+        rationale.append("no metrics available for the window; severity estimated from logs")
+        pats = await rt.tool("get_log_patterns", {"start": start, "end": end, "baseline_start": b_start,
+                                                  "baseline_end": b_end, "min_severity": 40, "top": 10}, "triage")
+        assert isinstance(pats, LogPatternsOut)
+        spiking = [p for p in pats.patterns if p.incident_count >= 5 and (p.novel or p.rate_ratio >= 3)]
+        log_spike = bool(spiking)
+        affected = sorted({s for p in spiking for s in p.services})
     security = bool(findings) and (ctx.domain_hint != Domain.RELIABILITY)
     domain = ctx.domain_hint or (Domain.SECURITY if security and len(affected) <= 2 else Domain.RELIABILITY)
     category = IncidentCategory.UNKNOWN
@@ -85,6 +95,8 @@ async def triage_agent(state: InvestigationState, rt: InvestigationRuntime) -> d
     if affected:
         rationale.append(f"metric anomalies in {', '.join(affected[:8])}")
     severity, why = _severity(anoms, net)
+    if log_spike and severity == IncidentSeverity.SEV4:
+        severity, why = IncidentSeverity.SEV3, ["error-log spike without metrics to size user impact"]
     rationale += why
     llm = rt.models.client("classification")
     if llm is not None and rt.models.tracker.total_tokens < rt.settings.llm_token_budget:

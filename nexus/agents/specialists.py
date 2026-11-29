@@ -56,6 +56,7 @@ async def logs_agent(state: InvestigationState, rt: InvestigationRuntime) -> lis
             if pat.dependency and pat.dependency != svc:
                 data["dependency"] = pat.dependency
             evidence.append(TelemetryEvidence(
+                key=f"{pat.template_id}|{svc}",
                 signal=EvidenceSignal.LOG, agent="logs", service=svc, timestamp=pat.first_seen, tags=tags,
                 summary=(f"{count}× '{pat.template[:160]}' in {svc} "
                          f"({'new pattern' if pat.novel else f'{pat.rate_ratio}× baseline rate'})"),
@@ -83,6 +84,7 @@ async def metrics_agent(state: InvestigationState, rt: InvestigationRuntime) -> 
             if (c.trend_r2 or 0) >= 0.85 and (c.trend_slope_per_min or 0) > 0 and c.direction == "up":
                 tags.append(f"metric:{c.name}:trend_up")
             evidence.append(TelemetryEvidence(
+                key=f"{c.name}|{c.service}",
                 signal=EvidenceSignal.METRIC, agent="metrics", service=c.service, timestamp=c.onset, tags=tags,
                 summary=(f"{c.name} on {c.service}: baseline {c.baseline_mean} → incident mean {c.incident_mean} "
                          f"(max {c.incident_max}, robust z={c.robust_z}"
@@ -91,6 +93,7 @@ async def metrics_agent(state: InvestigationState, rt: InvestigationRuntime) -> 
                 references=[selector], data=c.model_dump(mode="json"), score=c.score))
         else:
             evidence.append(TelemetryEvidence(
+                key=f"{c.name}|{c.service}",
                 signal=EvidenceSignal.METRIC, agent="metrics", service=c.service, tags=[f"metric:{c.name}:normal"],
                 summary=f"{c.name} on {c.service} within baseline (mean {c.incident_mean} vs {c.baseline_mean})",
                 references=[selector], data=c.model_dump(mode="json")))
@@ -109,6 +112,7 @@ async def traces_agent(state: InvestigationState, rt: InvestigationRuntime) -> l
         msgs = out.origin_messages.get(svc, {})
         paths = [path for path, _ in out.propagation_paths if path and path[-1] == svc][:3]
         evidence.append(TelemetryEvidence(
+            key=f"origin|{svc}",
             signal=EvidenceSignal.TRACE, agent="traces", service=svc, tags=["trace:origin"],
             summary=(f"{n}/{out.failed_traces} failed traces originate in {svc}"
                      + (f" ('{next(iter(msgs))[:100]}')" if msgs else "")
@@ -118,6 +122,7 @@ async def traces_agent(state: InvestigationState, rt: InvestigationRuntime) -> l
             kind=FindingKind.DERIVED_CORRELATION))
     for svc, d in out.slow_services.items():
         evidence.append(TelemetryEvidence(
+            key=f"slow|{svc}",
             signal=EvidenceSignal.TRACE, agent="traces", service=svc, tags=["trace:slow"],
             summary=f"{svc} span p95 {d['p95_ms']}ms vs baseline {d['baseline_p95_ms']}ms ({d['ratio']}×)",
             references=[f"spans:service={svc}[{p.window_start.isoformat()},{p.window_end.isoformat()}]"], data=d,
@@ -152,6 +157,7 @@ async def network_agent(state: InvestigationState, rt: InvestigationRuntime) -> 
                 merged[key].data.setdefault("sensors", []).append(tool)
                 continue
             merged[key] = TelemetryEvidence(
+                key=f"{f.kind}|{f.src}",
                 signal=EvidenceSignal.NETWORK, agent="network", host=f.src, timestamp=f.first_seen, tags=tags,
                 kind=FindingKind.OBSERVED_FACT if f.confirmed else FindingKind.DERIVED_CORRELATION,
                 summary=("CONFIRMED IDS alert: " if f.confirmed else "Heuristic indicator: ") + f.summary,
@@ -165,6 +171,7 @@ async def changes_agent(state: InvestigationState, rt: InvestigationRuntime) -> 
     assert isinstance(out, DeploymentHistoryOut)
     return [
         TelemetryEvidence(
+            key=c.change_id,
             signal=EvidenceSignal.CHANGE, agent="changes", service=c.service, timestamp=c.timestamp,
             tags=[f"change:{c.kind.value}"],
             summary=(f"{c.kind.value} at {c.timestamp.isoformat()} on {c.service or 'unknown service'}: {c.description}"

@@ -15,6 +15,8 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel, ValidationError
 
+from nexus.observability.tracing import set_attrs, tracer
+
 log = logging.getLogger(__name__)
 
 ROLE_RANK = {"viewer": 0, "user": 1, "admin": 2}
@@ -99,6 +101,10 @@ class ToolRegistry:
             raise ToolError(name, "unknown tool", code="unknown_tool")
         t0 = time.perf_counter()
         outcome, err = "success", None
+        span_cm = tracer.start_as_current_span(f"tool {name}")
+        span = span_cm.__enter__()
+        set_attrs(span, {"nexus.tool": name, "nexus.tenant": ctx.tenant_id, "nexus.investigation": ctx.investigation_id,
+                         "nexus.read_only": spec.read_only})
         try:
             payload = args if isinstance(args, spec.input_model) else spec.input_model.model_validate(
                 args.model_dump() if isinstance(args, BaseModel) else args)
@@ -121,6 +127,8 @@ class ToolRegistry:
             log.exception("tool %s failed", name)
             raise ToolError(name, err) from exc
         finally:
+            set_attrs(span, {"nexus.outcome": outcome, "nexus.error": err})
+            span_cm.__exit__(None, None, None)
             await self.audit.record(ctx.tenant_id, ctx.actor, f"tool:{name}", ctx.investigation_id, outcome, {
                 "duration_ms": round((time.perf_counter() - t0) * 1000, 1), "error": err,
                 "args": _summarize_args(args)})

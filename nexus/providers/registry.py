@@ -14,6 +14,7 @@ from typing import TypeVar
 from pydantic import BaseModel, ValidationError
 
 from nexus.config import Environment, Settings
+from nexus.observability.tracing import set_attrs, tracer
 from nexus.providers.adapters import AnthropicProvider, GeminiProvider, OllamaProvider, OpenAICompatibleProvider
 from nexus.providers.interfaces import (
     ChatMessage,
@@ -29,6 +30,8 @@ from nexus.providers.local import HashingEmbedder, MockChatProvider
 
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
+
+PROMPT_VERSION = "2026-11-30.1"
 
 # USD per 1M tokens (input, output). Only used when the model is listed; otherwise cost is reported as unknown.
 PRICING: dict[str, tuple[float, float]] = {
@@ -145,6 +148,12 @@ class ModelClient:
         cost = None
         if price:
             cost = (resp.usage.prompt_tokens * price[0] + resp.usage.completion_tokens * price[1]) / 1e6
+        with tracer.start_as_current_span(f"llm {self.purpose}") as span:
+            set_attrs(span, {"gen_ai.system": provider.provider, "gen_ai.request.model": provider.model,
+                             "gen_ai.usage.input_tokens": resp.usage.prompt_tokens,
+                             "gen_ai.usage.output_tokens": resp.usage.completion_tokens, "nexus.retries": retries,
+                             "nexus.latency_ms": round(resp.latency_ms, 1), "nexus.cost_usd": cost,
+                             "nexus.prompt_version": PROMPT_VERSION})
         self.tracker.add(UsageRecord(provider.provider, provider.model, self.purpose, resp.usage.prompt_tokens,
                                      resp.usage.completion_tokens, resp.latency_ms, cost, retries, ok))
 

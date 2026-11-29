@@ -99,6 +99,7 @@ class Incident(Base):
     services: Mapped[list[Any]] = mapped_column(default=list)
     environment: Mapped[str | None] = mapped_column(String(50), default=None)
     report: Mapped[dict[str, Any] | None] = mapped_column(default=None)
+    simulation: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # demo-environment binding
     created_by: Mapped[str | None] = mapped_column(String(32), default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)

@@ -129,10 +129,12 @@ class TelemetryEvidence(BaseModel):
     references: list[str] = Field(default_factory=list)  # event ids, trace ids, metric selectors, change ids
     data: dict[str, Any] = Field(default_factory=dict)
     score: float = 0.0  # deterministic anomaly/strength score from the analysis that produced it
+    key: str | None = Field(default=None, exclude=True)  # stable identity (re-investigation updates, not duplicates)
 
     def model_post_init(self, __context: Any) -> None:
         if not self.evidence_id:
             payload = json.dumps(
+                [self.signal, self.agent, self.key] if self.key else
                 [self.signal, self.agent, self.summary, self.service, self.host, sorted(self.references)],
                 default=str,
             )

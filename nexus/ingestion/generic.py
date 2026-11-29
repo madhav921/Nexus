@@ -7,6 +7,7 @@ This is the adapter that makes Nexus usable on any project's logs without the fu
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -78,7 +79,7 @@ class GenericLogSource(IngestionSource):
                     continue
                 sev = detect_severity(line)
                 event = CanonicalEvent(
-                    timestamp=ts, source=source_name, severity=sev, message=line[:8000],
+                    timestamp=ts, source=source_name, severity=sev, message=strip_prefix(line)[:8000],
                     error_code=extract_error_code(line) if sev and sev >= Severity.WARNING else None,
                     event_type=EventType.EXCEPTION if "Exception" in line or "Traceback" in line else EventType.LOG,
                     raw_ref=f"{source_name}:{lineno}",
@@ -118,6 +119,18 @@ class GenericLogSource(IngestionSource):
             event_type=EventType.EXCEPTION if exc else (EventType.HTTP_REQUEST if status else EventType.LOG),
             attributes=attrs, raw_ref=f"{source}:{lineno}",
         )
+
+
+_PREFIX = re.compile(
+    r"^\s*(?:\[)?\d{2,4}[-/]\d{2}[-/]\d{2,4}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?(?:\])?\s*"
+    r"(?:-\s*)?(?:\[?(?:TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|ERR|SEVERE|CRIT(?:ICAL)?|FATAL)\]?\s*[:-]?\s*)?",
+    re.I)
+
+
+def strip_prefix(line: str) -> str:
+    """Remove a leading timestamp and level so templates reflect the message, not the clock."""
+    out = _PREFIX.sub("", line, count=1)
+    return out if out.strip() else line
 
 
 def _str(v: Any) -> str | None:

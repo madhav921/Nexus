@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     github_token: SecretStr | None = None
     github_repos: list[str] = Field(default_factory=list)
 
+    # Declared service topology: "astronomy-shop" (bundled), "none", or a path to a JSON list of [caller, callee].
+    # Edges observed in traces are always added on top of this.
+    static_topology: str = "astronomy-shop"
+
     # Agent budgets
     max_investigation_iterations: int = 2
     max_tool_calls: int = 60

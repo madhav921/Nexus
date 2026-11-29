@@ -104,9 +104,20 @@ def build_hard_catalog() -> list[ScenarioSpec]:
     return out
 
 
+def build_control_catalog() -> list[ScenarioSpec]:
+    """Healthy systems with distractors only — used to measure the false-positive rate."""
+    variants = [["unrelated_deploy:ad"], ["noise_errors:email"], ["unrelated_deploy:checkout", "noise_errors:payment"],
+                ["unrelated_flag:frontend"], ["unrelated_deploy:currency", "noise_errors:email"]]
+    return [ScenarioSpec(scenario_id=f"control__healthy__{i}", title="healthy system (control)",
+                         fault=FaultSpec(kind="none", target="none", onset_min=31), seed=9000 + i * 11,
+                         distractors=d, expected_category="none", expected_component="none")
+            for i, d in enumerate(variants)]
+
+
 CATALOG = build_catalog()
 HARD_CATALOG = build_hard_catalog()
-BY_ID = {s.scenario_id: s for s in CATALOG + HARD_CATALOG}
+CONTROL_CATALOG = build_control_catalog()
+BY_ID = {s.scenario_id: s for s in CATALOG + HARD_CATALOG + CONTROL_CATALOG}
 
 # Friendly aliases for the demo script
 ALIASES = {
@@ -118,6 +129,7 @@ ALIASES = {
     "dns_exfiltration": "suspicious_dns__10_0_1_14__0",
     "brute_force": "brute_force_auth__198_51_100_200__0",
     "port_scan": "port_scan__203_0_113_77__0",
+    "healthy": "control__healthy__0",
 }
 
 
