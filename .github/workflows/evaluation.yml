@@ -1,0 +1,33 @@
+name: evaluation
+on:
+  push: { branches: [main], paths: ["nexus/**", "tests/**", "pyproject.toml"] }
+  schedule: [{ cron: "17 3 * * 1" }]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv -p 3.12 && uv pip install -e ".[dev]"
+      - name: Deterministic benchmark (all tiers, all approaches)
+        run: .venv/bin/python -m nexus.cli benchmark --out reports
+      - name: Guard against regressions
+        run: |
+          .venv/bin/python - <<'PY'
+          import json, sys
+          r = json.load(open("reports/benchmark.json"))["summary"]["nexus"]
+          print(r)
+          ok = r["root_cause_recall_at_3"] >= 0.9 and r["false_positive_rate"] <= 0.2 and r["investigation_completion_rate"] == 1.0
+          sys.exit(0 if ok else 1)
+          PY
+      - name: LLM-assisted cases (only when a key is configured)
+        if: ${{ env.ANTHROPIC_KEY != '' }}
+        env:
+          ANTHROPIC_KEY: ${{ secrets.NEXUS_ANTHROPIC_API_KEY }}
+          NEXUS_ANTHROPIC_API_KEY: ${{ secrets.NEXUS_ANTHROPIC_API_KEY }}
+          NEXUS_INVESTIGATION_MODEL: anthropic:claude-haiku-4-5
+        run: .venv/bin/python -m nexus.cli benchmark --tiers standard --limit 10 --out reports/llm
+      - uses: actions/upload-artifact@v4
+        with: { name: benchmark-reports, path: reports/ }

@@ -1,6 +1,6 @@
 """Drive the real UI with a headless browser: register, run a demo incident, approve remediation, capture screenshots.
 
-    python scripts/ui_screenshots.py --base http://localhost:8000 --chrome /usr/bin/google-chrome
+python scripts/ui_screenshots.py --base http://localhost:8000 --chrome /usr/bin/google-chrome
 """
 
 import argparse
@@ -36,8 +36,12 @@ async def main(base: str, chrome: str | None, out: str) -> None:
         await page.screenshot(path=f"{out}/investigation-progress.png", full_page=True)
         await page.get_by_role("button", name="Hypotheses").wait_for(timeout=120_000)
         await page.screenshot(path=f"{out}/incident-overview.png", full_page=True)
-        for tab, name in (("Hypotheses", "hypotheses"), ("Evidence", "evidence-explorer"), ("Timeline", "timeline"),
-                          ("Topology", "topology")):
+        for tab, name in (
+            ("Hypotheses", "hypotheses"),
+            ("Evidence", "evidence-explorer"),
+            ("Timeline", "timeline"),
+            ("Topology", "topology"),
+        ):
             await page.get_by_role("button", name=tab, exact=True).click()
             await page.wait_for_timeout(1200)
             await page.screenshot(path=f"{out}/{name}.png", full_page=True)
@@ -52,8 +56,12 @@ async def main(base: str, chrome: str | None, out: str) -> None:
             if await page.get_by_text("Verification:").count():
                 break
         await page.screenshot(path=f"{out}/remediation-verified.png", full_page=True)
-        for path, name in (("/", "dashboard"), ("/incidents", "incidents"), ("/integrations", "integrations"),
-                           ("/approvals", "approvals")):
+        for path, name in (
+            ("/", "dashboard"),
+            ("/incidents", "incidents"),
+            ("/integrations", "integrations"),
+            ("/approvals", "approvals"),
+        ):
             await page.goto(base + path)
             await page.wait_for_timeout(1200)
             await page.screenshot(path=f"{out}/{name}.png", full_page=True)

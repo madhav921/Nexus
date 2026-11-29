@@ -9,16 +9,16 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 - [x] Configuration (pydantic-settings, env prefix `NEXUS_`, production guards)
 - [x] FastAPI app factory, routers, central error handling, correlation IDs, health/readiness
 - [x] SQLAlchemy 2 async models (tenant-scoped), SQLite (lite) + PostgreSQL
-- [ ] Alembic migrations (initial schema incl. pgvector extension) verified against PostgreSQL 16 + pgvector
-- [ ] Dockerfile (multi-stage, non-root) and root docker-compose.yml (api, worker, frontend, postgres+pgvector, redis)
-- [ ] CI workflow (ruff, format, mypy, pytest, frontend lint/build, basic security)
+- [x] Alembic migrations (initial schema incl. pgvector extension) verified against PostgreSQL 16 + pgvector (upgrade/check/downgrade/upgrade)
+- [~] Dockerfile (multi-stage, non-root) and root docker-compose.yml — compose validated with `docker compose config`; image build not run locally (Docker Hub unreachable in build env) — verify in CI
+- [~] CI workflow (ruff, format, mypy, pytest, frontend lint/build, basic security) — all steps pass locally; first GitHub run pending
 
 ## Phase 2 — Real telemetry
 - [x] Canonical event schema, quarantine of malformed records
 - [x] OTLP/JSON ingestion (adapter + `/api/v1/ingest/otlp/*` receiver)
 - [x] OpenSearch / Prometheus / Tempo read adapters (unit-tested with mocked HTTP)
-- [ ] docker-compose observability stack: OTel Collector, OpenSearch, Prometheus, Grafana, Tempo, Loki, Fluent Bit
-- [ ] Astronomy Shop profile (`docker-compose.demo.yml`) wired to the collector; live-mode smoke test
+- [~] docker-compose observability stack: OTel Collector, OpenSearch, Prometheus, Grafana, Tempo, Loki, Fluent Bit — configs written and compose validated; not yet run
+- [~] Astronomy Shop profile (`docker-compose.demo.yml` + `scripts/astronomy_shop.sh`) — live-mode smoke test not yet run
 - [ ] Live adapters verified against running OpenSearch/Prometheus/Tempo containers
 
 ## Phase 3 — Intelligence engine
@@ -45,7 +45,7 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 ## Phase 6 — Network security
 - [x] Zeek (JSON/TSV), Suricata eve.json, CIC-IDS2017 adapters
 - [x] Security investigation path in the workflow
-- [ ] Zeek/Suricata lab compose profile + docs for authorised local traffic
+- [~] Zeek/Suricata via Fluent Bit tailing `datasets/network/` + docs; no packet-capture container (by design: authorised lab only)
 - [ ] CIC-IDS2017 offline evaluation script (flow-level detection metrics)
 
 ## Phase 7 — Remediation
@@ -56,23 +56,27 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 ## Phase 8 — Evaluation and observability
 - [x] Benchmark: 60 standard + 15 hard (signal dropout) + 5 healthy controls; 3 approaches; JSON + Markdown report
 - [x] OpenTelemetry spans for agents/tools/LLM; Langfuse via OTLP
-- [ ] Langfuse compose profile and verified trace export
+- [~] Langfuse compose profile and OTLP export wiring — trace export not yet observed in a running Langfuse
 - [ ] DeepEval / Ragas semantic evaluations (only when LLM credentials are available)
-- [ ] evaluation.yml workflow publishing reports as artifacts
+- [~] evaluation.yml workflow publishing reports as artifacts (benchmark command verified locally)
 
 ## Phase 9 — Frontend
-- [ ] React + TypeScript (Vite) app: login, dashboard, incident list/detail, timeline, evidence explorer,
+- [x] React + TypeScript (Vite) app: login, dashboard, incident list/detail, timeline, evidence explorer,
       hypotheses, topology graph, network events, historical search, remediation approval, integrations,
-      evaluations, settings
-- [ ] Live progress via SSE
-- [ ] Served by the API container in production build
+      evaluations, settings (driven end-to-end headlessly by scripts/ui_screenshots.py)
+- [x] Live progress via SSE
+- [x] Served by the API (frontend/dist mounted by the app; Dockerfile copies the build)
 
 ## Phase 10 — Production readiness
-- [ ] integration.yml (Postgres + Redis services, migrations, API, ingestion, MCP, workflow, Celery)
-- [ ] security.yml (pip-audit, gitleaks, bandit/ruff-S, trivy) and docker-publish.yml (GHCR, tags)
-- [ ] README + docs/ARCHITECTURE, SYSTEM_DESIGN, AGENT_DESIGN, DATA_PIPELINE, SECURITY, EVALUATION, DEPLOYMENT,
+- [x] Celery worker path verified locally (Redis + Postgres, `scripts/celery_smoke.py`)
+- [~] Kafka profile + consumer (`nexus/ingestion/kafka_consumer.py`) — message parsing unit-tested; broker run pending
+- [ ] Check first GitHub Actions runs (ci, integration, security, evaluation) and fix any failures
+- [ ] UI: hide approve buttons once an investigation has resumed/finished; show investigation history list
+- [~] integration.yml (Postgres + Redis, migrations, API, workflow, Celery smoke) — each step run locally; first GitHub run pending
+- [~] security.yml (pip-audit, npm audit, gitleaks, bandit, trivy) and docker-publish.yml (GHCR, tags) — first GitHub run pending
+- [x] README + docs/ARCHITECTURE, SYSTEM_DESIGN, AGENT_DESIGN, DATA_PIPELINE, SECURITY, EVALUATION, DEPLOYMENT,
       CONTRIBUTING with Mermaid diagrams
-- [ ] LICENSE, SECURITY.md, CONTRIBUTING.md, .env.example
+- [x] LICENSE, SECURITY.md, CONTRIBUTING.md, .env.example
 - [ ] Clean-install test from a fresh clone using only README commands
-- [ ] Screenshots from the running UI (real, not mocked)
+- [x] Screenshots from the running UI (real, captured headlessly in docs/screenshots)
 - [ ] Release tag v0.1.0

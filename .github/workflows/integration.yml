@@ -1,0 +1,40 @@
+name: integration
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: nexus, POSTGRES_PASSWORD: ci-only-password, POSTGRES_DB: nexus }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U nexus" --health-interval 5s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 20
+    env:
+      NEXUS_TEST_POSTGRES_URL: postgresql+asyncpg://nexus:ci-only-password@localhost:5432/nexus
+      NEXUS_DATABASE_URL: postgresql+asyncpg://nexus:ci-only-password@localhost:5432/nexus
+      NEXUS_REDIS_URL: redis://localhost:6379/0
+      NEXUS_JWT_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv -p 3.12 && uv pip install -e ".[dev]"
+      - name: Migrations (upgrade, drift check, downgrade, upgrade)
+        run: |
+          .venv/bin/alembic upgrade head
+          .venv/bin/alembic check
+          .venv/bin/alembic downgrade base
+          .venv/bin/alembic upgrade head
+      - name: API, ingestion, MCP, workflow and Postgres tests
+        run: .venv/bin/pytest -q tests/integration tests/security tests/unit/test_workflow.py
+      - name: Celery worker end-to-end
+        run: |
+          .venv/bin/celery -A nexus.workers.celery_app worker -l warning --concurrency 1 &
+          NEXUS_TASK_BACKEND=celery .venv/bin/python scripts/celery_smoke.py

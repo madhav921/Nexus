@@ -29,10 +29,16 @@ dependencies = [
     "httpx==0.29.0",
     "mcp==2.3.0",
     "numpy==2.5.5",
+    "email-validator==2.4.0",
+    "opentelemetry-api==1.45.2",
+    "opentelemetry-sdk==1.45.2",
+    "opentelemetry-exporter-otlp-proto-http==1.45.2",
     "python-multipart==0.0.34",
 ]
 
 [project.optional-dependencies]
+kafka = ["aiokafka==0.15.0"]
+browser = ["playwright==1.63.0"]
 dev = [
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",

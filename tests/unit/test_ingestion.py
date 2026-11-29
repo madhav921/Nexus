@@ -261,3 +261,16 @@ def test_registry_disable(monkeypatch):
     with pytest.raises(KeyError):
         get_source("zeek")
     assert get_source("suricata").name == "suricata"
+
+
+def test_kafka_message_parsing():
+    import pytest
+
+    from nexus.ingestion.kafka_consumer import parse_message
+
+    tenant, r = parse_message(
+        {"tenant_id": "t", "source": "generic", "lines": ["2026-11-01T10:00:00Z ERROR boom"]}
+    )
+    assert tenant == "t" and len(r.events) == 1
+    with pytest.raises(ValueError):
+        parse_message({"source": "generic", "lines": []})

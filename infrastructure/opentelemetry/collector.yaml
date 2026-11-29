@@ -1,0 +1,37 @@
+# OTel Collector: receives OTLP from Nexus and any instrumented app (e.g. Astronomy Shop) and fans out to
+# Tempo (traces), OpenSearch (logs, Nexus canonical index), Loki (logs) and Prometheus (metrics + span metrics).
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+
+connectors:
+  spanmetrics:
+    namespace: traces.span.metrics
+    histogram: { explicit: { buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s] } }
+    dimensions: [{ name: http.method }, { name: http.status_code }]
+
+processors:
+  batch: {}
+  memory_limiter: { check_interval: 1s, limit_mib: 512 }
+  transform/logs:
+    log_statements:
+      - context: log
+        statements:
+          - set(attributes["service"], resource.attributes["service.name"])
+          - set(attributes["source"], "opentelemetry")
+
+exporters:
+  otlp/tempo: { endpoint: tempo:4317, tls: { insecure: true } }
+  prometheusremotewrite: { endpoint: http://prometheus:9090/api/v1/write, resource_to_telemetry_conversion: { enabled: true } }
+  opensearch:
+    http: { endpoint: http://opensearch:9200 }
+    logs_index: nexus-logs-otel
+  otlphttp/loki: { endpoint: http://loki:3100/otlp }
+
+service:
+  pipelines:
+    traces: { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlp/tempo, spanmetrics] }
+    metrics: { receivers: [otlp, spanmetrics], processors: [memory_limiter, batch], exporters: [prometheusremotewrite] }
+    logs: { receivers: [otlp], processors: [memory_limiter, transform/logs, batch], exporters: [opensearch, otlphttp/loki] }

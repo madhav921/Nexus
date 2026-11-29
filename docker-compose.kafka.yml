@@ -1,0 +1,27 @@
+# Optional high-throughput ingestion path: Kafka (KRaft) + a Nexus consumer.
+#   docker compose -f docker-compose.yml -f docker-compose.kafka.yml up -d
+# Producers publish JSON messages to topic "nexus.telemetry":
+#   {"tenant_id": "...", "source": "zeek|suricata|generic|opentelemetry|...", "lines": ["..."], "options": {}}
+services:
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    restart: unless-stopped
+
+  kafka-consumer:
+    image: ghcr.io/madhav921/nexus:${NEXUS_TAG:-latest}
+    env_file: .env
+    environment:
+      NEXUS_DATABASE_URL: postgresql+asyncpg://nexus:${POSTGRES_PASSWORD}@postgres:5432/nexus
+      NEXUS_KAFKA_BOOTSTRAP: kafka:9092
+    command: ["python", "-m", "nexus.ingestion.kafka_consumer"]
+    depends_on: [kafka, api]
+    restart: unless-stopped

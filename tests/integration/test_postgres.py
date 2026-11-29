@@ -49,8 +49,9 @@ async def test_investigation_on_postgres_with_checkpoints_and_pgvector(migrated:
         for a in inc.report["remediation"]["actions"][1:]:
             _, resume_id = await svc.remediation.decide(admin, a["action_id"], False)
         assert resume_id == inv.id
-        status = await svc.investigations.run(inv.id, resume_value={"decisions": await svc.remediation.decisions(inv.id)},
-                                              resume=True)
+        status = await svc.investigations.run(
+            inv.id, resume_value={"decisions": await svc.remediation.decisions(inv.id)}, resume=True
+        )
         assert status == "completed"
         inc = await svc.incidents.get(admin, inc.id)
         assert inc.status == "resolved" and inc.report["verification"]["outcome"] == "recovered"

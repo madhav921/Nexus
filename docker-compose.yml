@@ -1,0 +1,121 @@
+# Default stack: Nexus API (+UI), worker, Postgres+pgvector, Redis, and the observability backends.
+# Optional profiles: langfuse (docker compose --profile langfuse up). Astronomy Shop: docker-compose.demo.yml.
+# Kafka: docker-compose.kafka.yml. Only the API (8000) and Grafana (3000) are published, on localhost.
+name: nexus
+
+x-nexus-env: &nexus-env
+  NEXUS_DATABASE_URL: postgresql+asyncpg://nexus:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/nexus
+  NEXUS_REDIS_URL: redis://redis:6379/0
+  NEXUS_JWT_SECRET: ${NEXUS_JWT_SECRET:?set NEXUS_JWT_SECRET in .env}
+  NEXUS_OTEL_EXPORTER_ENDPOINT: http://otel-collector:4318
+
+services:
+  api:
+    build: .
+    image: ghcr.io/madhav921/nexus:${NEXUS_TAG:-latest}
+    env_file: .env
+    environment: *nexus-env
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  worker:
+    image: ghcr.io/madhav921/nexus:${NEXUS_TAG:-latest}
+    env_file: .env
+    environment: *nexus-env
+    command: ["celery", "-A", "nexus.workers.celery_app", "worker", "-l", "info", "--concurrency", "2"]
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: nexus
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres-init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U nexus"], interval: 5s, retries: 20 }
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--protected-mode", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 20 }
+    restart: unless-stopped
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.114.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: ["./infrastructure/opentelemetry/collector.yaml:/etc/otelcol/config.yaml:ro"]
+    depends_on: [opensearch, tempo, loki]
+    restart: unless-stopped
+
+  opensearch:
+    image: opensearchproject/opensearch:2.18.0
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"   # internal network only; never publish this port
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes: [osdata:/usr/share/opensearch/data]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--web.enable-remote-write-receiver", "--storage.tsdb.retention.time=7d"]
+    volumes: ["./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "promdata:/prometheus"]
+    restart: unless-stopped
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes: ["./infrastructure/tempo/tempo.yaml:/etc/tempo.yaml:ro", "tempodata:/var/tempo"]
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.3.0
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes: ["./infrastructure/loki/loki.yaml:/etc/loki/config.yaml:ro", "lokidata:/loki"]
+    restart: unless-stopped
+
+  fluent-bit:
+    image: fluent/fluent-bit:3.2.2
+    volumes:
+      - "./infrastructure/fluentbit/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro"
+      - "./infrastructure/fluentbit/parsers.conf:/fluent-bit/etc/parsers.conf:ro"
+      - "./datasets/network:/var/log/network:ro"   # drop Zeek/Suricata JSON logs here (authorised lab traffic only)
+    depends_on: [opensearch]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - "./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro"
+      - "./infrastructure/grafana/dashboards:/var/lib/grafana/dashboards:ro"
+      - "grafanadata:/var/lib/grafana"
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [prometheus, tempo, loki]
+    restart: unless-stopped
+
+  langfuse:
+    profiles: ["langfuse"]
+    image: langfuse/langfuse:2
+    environment:
+      DATABASE_URL: postgresql://nexus:${POSTGRES_PASSWORD}@postgres:5432/langfuse
+      NEXTAUTH_SECRET: ${NEXUS_JWT_SECRET}
+      SALT: ${NEXUS_JWT_SECRET}
+      NEXTAUTH_URL: http://localhost:3001
+    ports: ["127.0.0.1:3001:3000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+volumes: { pgdata: {}, redisdata: {}, osdata: {}, promdata: {}, tempodata: {}, lokidata: {}, grafanadata: {} }

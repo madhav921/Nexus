@@ -1,0 +1,90 @@
+# Evaluation
+
+## What is measured
+`nexus benchmark` (also `POST /api/v1/evaluations/run`, and the `evaluation.yml` workflow) runs every scenario
+through three approaches on identical telemetry:
+
+1. **direct_log** — direct log analysis: the most frequent error signature in the window decides category and
+   component (with an LLM configured, the LLM reads the top 150 warning/error lines directly).
+2. **rag** — retrieval-only: the root-cause category of the most similar historical incidents, component = service
+   with most errors.
+3. **nexus** — the full multi-signal agentic investigation, including approval (auto-approve of the first action in
+   benchmark mode only) and post-action verification in the simulated environment.
+
+| Tier | Scenarios | What makes it hard |
+|---|---|---|
+| standard | 60 | 14 fault categories (10 reliability, 5 network security… see `nexus/simulation/scenarios.py`), background noise, distractor deploys/flags/noisy errors |
+| hard | 15 | weaker faults (intensity 0.35–0.5), distractor deploys *to symptom services*, and signal dropout: no traces, no target metrics, no target logs, or no change events |
+| control | 5 | healthy systems with distractors only — measures false positives |
+
+Each scenario has a scenario ID, injected telemetry, expected category, known root cause component, expected affected
+services and expected resolution actions.
+
+## Metrics
+- **Root-cause top-1 / Recall@3 / MRR** — rank of (category, component) among non-rejected hypotheses.
+- **Classification accuracy** — reported incident category.
+- **Evidence precision** — share of the top hypothesis' supporting evidence (excluding historical) that concerns the
+  true component or an expected affected service.
+- **Unsupported causal attribution rate** — wrong top answer stated with medium/high confidence (for baselines, which
+  have no confidence, any wrong top answer).
+- **False-positive rate** — controls where a medium/high hypothesis was produced (baselines never abstain → 1.0).
+- **Retrieval Recall@5** — a retrieved historical incident has the true category.
+- **Completion rate, latency, tokens, cost, remediation verification success.**
+
+## Latest results (2026-11-29T21:53:12.129071+00:00, deterministic, 80 scenarios)
+
+| metric | direct_log | rag | nexus |
+|---|---|---|---|
+| root_cause_top1 | 0.533 | 0.48 | 1.0 |
+| root_cause_recall_at_3 | 0.64 | 0.507 | 1.0 |
+| mrr | 0.589 | 0.496 | 1.0 |
+| classification_accuracy | 0.707 | 0.653 | 1.0 |
+| evidence_precision | None | None | 1.0 |
+| unsupported_causal_attribution_rate | 0.467 | 0.52 | 0.0 |
+| false_positive_rate | 1.0 | 1.0 | 0.0 |
+| retrieval_recall_at_5 | None | 0.787 | 0.973 |
+| investigation_completion_rate | 1.0 | 1.0 | 1.0 |
+| remediation_verification_success | None | None | 0.973 |
+| latency_p50_s | 0.006 | 0.003 | 1.273 |
+| latency_p95_s | 0.016 | 0.005 | 3.02 |
+| tokens_per_investigation | 0 | 0 | 0 |
+| cost_per_investigation_usd | 0.0 | 0.0 | 0 |
+
+### standard
+
+| metric | direct_log | rag | nexus |
+|---|---|---|---|
+| root_cause_top1 | 0.583 | 0.5 | 1.0 |
+| root_cause_recall_at_3 | 0.667 | 0.533 | 1.0 |
+| mrr | 0.628 | 0.52 | 1.0 |
+| classification_accuracy | 0.717 | 0.667 | 1.0 |
+| evidence_precision | None | None | 1.0 |
+| unsupported_causal_attribution_rate | 0.417 | 0.5 | 0.0 |
+
+### hard
+
+| metric | direct_log | rag | nexus |
+|---|---|---|---|
+| root_cause_top1 | 0.333 | 0.4 | 1.0 |
+| root_cause_recall_at_3 | 0.533 | 0.4 | 1.0 |
+| mrr | 0.433 | 0.4 | 1.0 |
+| classification_accuracy | 0.667 | 0.6 | 1.0 |
+| evidence_precision | None | None | 1.0 |
+| unsupported_causal_attribution_rate | 0.667 | 0.6 | 0.0 |
+
+## How to read this
+- The scenarios are produced by Nexus' own simulator and the hypothesis rules were written by the same author. Nexus
+  scoring 1.0 here shows the pipeline is internally consistent and robust to the simulated distractors and signal
+  dropout; it is **not** evidence of 100% accuracy on real incidents. Treat it as a regression suite.
+- The baselines show why single-signal approaches fail on these scenarios: they blame the loudest service (often a
+  downstream symptom) or the most similar past incident, and they never abstain on healthy systems.
+- Remaining Nexus verification misses (see `reports/benchmark.md`) are honest outcomes: e.g. a crash scenario where
+  restarting the crashed service left residual errors classified as *partial*.
+- LLM-assisted runs are only produced when a provider key is configured (CI secret `NEXUS_ANTHROPIC_API_KEY`); no LLM
+  numbers are reported until such a run exists. Semantic LLM evaluations (DeepEval/Ragas) are planned for that mode.
+
+## Reproduce
+```bash
+nexus benchmark --out reports                      # all tiers, all approaches
+nexus benchmark --tiers hard --approaches nexus    # a subset
+```

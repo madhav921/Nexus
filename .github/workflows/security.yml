@@ -1,0 +1,36 @@
+name: security
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: "41 4 * * 2" }]
+permissions: { contents: read, security-events: write }
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv -p 3.12 && uv pip install -e . pip-audit
+      - run: .venv/bin/pip-audit --strict --progress-spinner off
+      - run: cd frontend && npm ci && npm audit --audit-level=high
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+  static-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv -p 3.12 && uv pip install bandit
+      - run: .venv/bin/bandit -q -r nexus -s B101,B311
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t nexus:scan .
+      - uses: aquasecurity/trivy-action@0.28.0
+        with: { image-ref: "nexus:scan", severity: "CRITICAL,HIGH", ignore-unfixed: true, exit-code: "1" }

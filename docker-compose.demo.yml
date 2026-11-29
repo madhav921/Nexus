@@ -1,0 +1,15 @@
+# Live-telemetry mode for the Astronomy Shop integration:
+#   ./scripts/astronomy_shop.sh up
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d
+# Nexus then reads logs from OpenSearch, metrics from Prometheus and traces from Tempo instead of its own DB.
+services:
+  api: &live
+    environment:
+      NEXUS_TELEMETRY_BACKEND: live
+      NEXUS_OPENSEARCH_URL: http://opensearch:9200
+      NEXUS_OPENSEARCH_INDEX: nexus-logs-*
+      NEXUS_PROMETHEUS_URL: http://prometheus:9090
+      NEXUS_TEMPO_URL: http://tempo:3200
+      NEXUS_LOKI_URL: http://loki:3100
+      NEXUS_REMEDIATION_EXECUTOR: disabled
+  worker: *live

@@ -1,0 +1,326 @@
+# Nexus — Agentic Incident Intelligence & Causal Root-Cause Analysis
+
+Nexus investigates production incidents the way a strong SRE does: it pulls logs, metrics, traces, deployment
+changes and network-sensor events for the incident window, compares them against a baseline, builds competing
+root-cause hypotheses that cite the exact evidence for and against each one, proposes allowlisted fixes that a
+human must approve, and then checks real post-fix telemetry to say whether the fix worked.
+
+It works on reliability incidents (pool exhaustion, bad deploys, crashes, leaks, timeouts, cache and queue
+failures) and on network-security events from Zeek and Suricata (DNS tunnelling, scans, brute force, IDS
+alerts, lateral movement), using one investigation engine, one evidence model and one evaluation harness.
+
+![Hypotheses view](docs/screenshots/hypotheses.png)
+
+**Use it three ways**
+
+| | Command | Needs |
+|---|---|---|
+| On your own log files, today | `nexus analyze app.log --service checkout` | Python only |
+| Simulated incident end-to-end | `python scripts/run_demo.py --scenario database_connection_exhaustion` | Python only |
+| Full platform (API, UI, workers, observability stack) | `docker compose up --build` | Docker |
+
+---
+
+## 1. Problem
+
+During an incident the hard questions are *what started it*, *what is just a symptom*, and *did the fix
+work*. Dashboards show correlated red lines; LLM chat over raw logs produces confident stories with no
+receipts. Nexus separates **observed facts**, **derived correlations**, **AI-generated hypotheses** and
+**verified conclusions**, never presents temporal correlation as causation, and only upgrades a hypothesis to
+*verified* after an approved remediation measurably restores the degraded signals.
+
+## 2. Features
+
+- **Multi-signal ingestion** — OpenTelemetry (OTLP/JSON receiver + collector), any JSON-lines/plain-text app log,
+  LogHub (HDFS, BGL, Spark, Zookeeper), Zeek (JSON/TSV), Suricata `eve.json`, CIC-IDS2017 flows, deployment/config
+  changes, GitHub deployments/commits, Prometheus exports, optional Kafka stream. Malformed records are quarantined.
+- **Deterministic intelligence first** — Drain3 template mining and novelty, robust-z metric anomalies with onset
+  and trend detection, trace failure-origin and propagation analysis, change correlation against per-service onset,
+  network analytics with Community ID cross-sensor correlation. Works with no LLM at all.
+- **Agentic investigation (LangGraph)** — triage → parallel specialist agents → evidence aggregation → hypothesis
+  generation/validation → bounded re-investigation → report → remediation → human approval (interrupt) →
+  execution → verification. Checkpointed (SQLite/Postgres): an interrupted investigation resumes without
+  re-collecting evidence.
+- **Evidence you can audit** — every hypothesis lists supporting and contradicting evidence IDs that point to real
+  records (event IDs, trace IDs, metric selectors, change IDs); fabricated IDs from an LLM are dropped.
+- **Model-independent** — OpenAI-compatible, Anthropic, Gemini and Ollama adapters behind one interface, with
+  capability checks, structured output, retries with backoff, fallback chain, rate limiting and token/cost tracking.
+- **Typed tools + MCP server** — 15 validated, role-checked, budgeted, time-limited, audited diagnostic tools used by
+  the agents and exposed to external MCP clients. No shell, raw SQL or arbitrary HTTP.
+- **Historical intelligence** — hybrid retrieval (pgvector/cosine + BM25, fused with RRF) over runbooks,
+  postmortems and past incidents, with source attribution.
+- **Safe remediation** — allowlisted actions with risk, preconditions and expected result; admin approval required;
+  simulation and allowlisted-Docker executors; verification against baseline and failure-signature rates.
+- **Security** — Argon2id, short-lived JWT + rotating refresh tokens with reuse detection, RBAC (admin/user/viewer),
+  tenant isolation, rate limiting, size limits, security headers, upload validation, redaction before any data
+  leaves the process, prompt-injection delimiting.
+- **Evaluation** — 80-scenario seeded benchmark (standard, hard with signal dropout, healthy controls) comparing
+  direct log analysis, RAG-only and Nexus.
+- **UI** — dashboard, incidents, live investigation progress (SSE), hypotheses, timeline, evidence explorer,
+  service topology, remediation approvals, network findings, historical search, integration health, evaluation.
+
+## 3. Architecture
+
+```mermaid
+flowchart LR
+  subgraph Sources
+    APP[Instrumented apps<br/>e.g. Astronomy Shop]
+    FILES[Log files / LogHub]
+    NET[Zeek / Suricata]
+    CHG[Deploys / config / GitHub]
+  end
+  APP -->|OTLP| COL[OTel Collector]
+  NET --> FB[Fluent Bit]
+  COL --> OS[(OpenSearch)] & PROM[(Prometheus)] & TEMPO[(Tempo)] & LOKI[(Loki)]
+  FB --> OS
+  FILES & CHG -->|adapters / API / Kafka| NEXUSDB[(PostgreSQL + pgvector)]
+  subgraph Nexus[Nexus modular monolith]
+    API[FastAPI + SSE] --> SVC[Application services]
+    SVC --> ENG[LangGraph engine]
+    ENG --> TOOLS[Typed tool registry]
+    TOOLS --> INTEL[Deterministic intelligence]
+    TOOLS --> KB[Knowledge base / RAG]
+    ENG --> LLM[Provider layer]
+    MCP[MCP server] --> TOOLS
+    WORK[Celery workers] --> ENG
+  end
+  INTEL --> OS & PROM & TEMPO & NEXUSDB
+  KB --> NEXUSDB
+  ENG -. checkpoints .-> NEXUSDB
+  WORK <--> REDIS[(Redis)]
+  UI[React UI] --> API
+  Nexus -. OTel spans .-> COL & LF[Langfuse]
+```
+
+Nexus is a **modular monolith**: one deployable image (API + UI) plus workers running the same code. Telemetry
+reads go through ports (`LogStore`, `MetricStore`, `TraceStore`, `ChangeStore`) with two implementations —
+the Nexus database (lite/demo/imported data) or live OpenSearch/Prometheus/Tempo — so agents are backend-agnostic.
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md).
+
+## 4. Investigation workflow
+
+```mermaid
+flowchart TD
+  A[intake] --> B[triage: scope, classify, severity, plan]
+  B --> C{dispatch}
+  C --> L[logs agent] & M[metrics agent] & T[traces agent] & N[network agent] & G[change agent]
+  L & M & T & N & G --> D[aggregate: onset, change timing]
+  D --> E[root cause: hypotheses, contradictions, history, optional LLM critique]
+  E -->|no medium/high hypothesis and budget left| W[widen scope] --> C
+  E --> R[report]
+  R --> X[remediation plan from runbooks]
+  X -->|actions proposed| H[[human approval interrupt]]
+  X -->|nothing to do| Z[close]
+  H --> V[execute approved actions + verify with post-action telemetry]
+  V --> Z
+```
+
+Agents never chat freely: they read and write a typed shared state and act only through typed tools.
+Limits: max re-investigation iterations, max tool calls, per-tool timeouts, an investigation deadline and an LLM
+token budget. See [docs/AGENT_DESIGN.md](docs/AGENT_DESIGN.md).
+
+## 5. Technology stack (and why)
+
+| Concern | Choice | Why |
+|---|---|---|
+| API | FastAPI, Pydantic v2 | typed schemas end-to-end, OpenAPI for free |
+| Persistence | SQLAlchemy 2 async, Alembic, PostgreSQL 16 + pgvector (SQLite in lite mode) | one database for incidents, evidence, checkpoints, vectors |
+| Orchestration | LangGraph | typed state, parallel branches, interrupts, checkpointing |
+| Background work | Celery + Redis (inline asyncio in lite mode) | retries, late acks, redelivery after worker loss |
+| Log mining | Drain3 | standard online template miner |
+| Telemetry backends | OTel Collector, OpenSearch, Prometheus, Tempo, Loki, Fluent Bit, Grafana | what most teams already run |
+| LLMs | httpx adapters (no vendor SDKs) | small dependency surface, uniform retries/fallback |
+| Tools for external agents | MCP (`mcp` 2.x) | the same tools the internal agents use |
+| Observability of Nexus | OpenTelemetry → Collector/Tempo and Langfuse (OTLP) | one tracing pipeline for app and agents |
+| UI | React + TypeScript + Vite | lightweight, no component framework needed |
+
+## 6. Repository structure
+
+```
+nexus/
+  api/            FastAPI app, middleware, routers, schemas
+  application/    services (auth, incidents, investigations, remediation, knowledge, evaluation), engine, CLI rendering
+  domain/         telemetry + investigation models, ports
+  infrastructure/ database models/session/audit, telemetry stores (SQL, memory, OpenSearch/Prometheus/Tempo)
+  ingestion/      source adapters (generic, OTel, LogHub, Zeek, Suricata, CIC-IDS2017, changes, Kafka)
+  intelligence/   log patterns, metrics, traces, topology, network analytics, signatures, causal analysis
+  agents/         triage, specialist agents, aggregation/RCA/report/remediation/verification
+  orchestration/  LangGraph state and graph
+  tools/          typed tool registry and diagnostic tools
+  mcp_server/     MCP server exposing the tools
+  providers/      LLM interfaces, adapters, local embedder, registry
+  knowledge/      hybrid retrieval, seed runbooks and historical incidents
+  remediation/    planner, executors, verification
+  simulation/     fault-injection simulator and scenario catalog
+  evaluation/     benchmark runner
+  workers/        Celery app and task runners
+  observability/  logging, tracing
+frontend/         React UI
+migrations/       Alembic
+infrastructure/   collector, Prometheus, Tempo, Loki, Fluent Bit, Grafana provisioning, Postgres init
+scripts/          run_demo.py, astronomy_shop.sh, celery_smoke.py, ui_screenshots.py
+tests/            unit, integration, security
+docs/             architecture, design, security, evaluation, deployment, checklist, screenshots
+```
+
+The specification suggested top-level `backend/`, `agents/`, … packages; they live as subpackages of one
+importable `nexus` package instead, which avoids path hacks and keeps one install target.
+
+## 7. Installation
+
+### Lite mode (no Docker)
+
+```bash
+git clone https://github.com/madhav921/Nexus.git nexus-incident-intelligence
+cd nexus-incident-intelligence
+python3.12 -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+python scripts/run_demo.py --scenario database_connection_exhaustion
+nexus analyze examples/orders-service.log --service orders
+```
+
+Run the API + UI locally with SQLite and in-process background tasks:
+
+```bash
+(cd frontend && npm ci && npm run build)
+export NEXUS_JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
+nexus serve            # http://127.0.0.1:8000 — create an organisation on first visit
+```
+
+### Full stack (Docker)
+
+```bash
+git clone https://github.com/madhav921/Nexus.git nexus-incident-intelligence
+cd nexus-incident-intelligence
+cp .env.example .env   # then set NEXUS_JWT_SECRET, POSTGRES_PASSWORD, GRAFANA_ADMIN_PASSWORD
+docker compose up --build
+```
+
+Open http://localhost:8000 (Nexus) and http://localhost:3000 (Grafana). Migrations run on API start. Databases and
+backends are not published outside the Docker network. Create the first admin either in the UI or with
+`docker compose exec api nexus create-admin --email you@company.com --seed` (password prompted; no default exists),
+then set `NEXUS_ALLOW_REGISTRATION=false` for production.
+
+Optional: `--profile langfuse`, `-f docker-compose.kafka.yml`, Astronomy Shop via
+`./scripts/astronomy_shop.sh up` + `-f docker-compose.demo.yml`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## 8. Configuration
+
+All settings are environment variables prefixed `NEXUS_` (see [.env.example](.env.example) and `nexus/config.py`).
+The most important: `NEXUS_DATABASE_URL`, `NEXUS_JWT_SECRET`, `NEXUS_TASK_BACKEND` (`inline`|`celery`),
+`NEXUS_TELEMETRY_BACKEND` (`sql`|`live`), `NEXUS_REMEDIATION_EXECUTOR` (`simulation`|`docker`|`disabled`),
+`NEXUS_STATIC_TOPOLOGY`, budgets (`NEXUS_MAX_TOOL_CALLS`, `NEXUS_MAX_INVESTIGATION_ITERATIONS`,
+`NEXUS_INVESTIGATION_DEADLINE_SECONDS`, `NEXUS_LLM_TOKEN_BUDGET`). Production refuses to start with SQLite or a
+short JWT secret.
+
+## 9. Model providers
+
+Leave `NEXUS_INVESTIGATION_MODEL` empty for **deterministic mode** (no LLM, fully functional). To add LLM
+assistance (triage classification and an evidence-constrained critique that may propose extra hypotheses):
+
+```bash
+NEXUS_INVESTIGATION_MODEL=anthropic:claude-sonnet-4-5   NEXUS_ANTHROPIC_API_KEY=...
+NEXUS_INVESTIGATION_MODEL=openai:gpt-4.1-mini           NEXUS_OPENAI_API_KEY=...   # or any OpenAI-compatible base URL
+NEXUS_INVESTIGATION_MODEL=gemini:gemini-2.5-flash       NEXUS_GEMINI_API_KEY=...
+NEXUS_INVESTIGATION_MODEL=ollama:llama3.1               NEXUS_OLLAMA_BASE_URL=http://localhost:11434
+NEXUS_FALLBACK_MODELS='["ollama:llama3.1"]'
+NEXUS_CLASSIFICATION_MODEL=...                          # optional cheaper model for triage
+NEXUS_EMBEDDING_MODEL=local:hashing-384                 # or openai:text-embedding-3-small, ollama:nomic-embed-text
+```
+
+LLM output is schema-validated, its evidence references are checked against collected evidence, and its
+hypotheses are labelled *AI hypothesis* with low confidence until deterministic signals corroborate them.
+Telemetry is redacted before it is sent.
+
+## 10. Data sources
+
+| Source | How |
+|---|---|
+| Any app log | `nexus analyze file.log`, `POST /api/v1/ingest/upload`, `POST /api/v1/ingest/lines` |
+| OpenTelemetry | point an exporter/collector at `POST /api/v1/ingest/otlp/{logs,traces,metrics}` or use live mode |
+| Astronomy Shop | `./scripts/astronomy_shop.sh up` (pinned release, forwards via the demo's `otelcol-config-extras.yml`) |
+| LogHub | download from https://github.com/logpai/loghub, then `nexus import loghub --dataset HDFS --file HDFS.log --labels anomaly_label.csv --tenant <id>` |
+| Zeek / Suricata | `nexus import zeek --file conn.log …`, upload, or Fluent Bit → OpenSearch in live mode (authorised traffic only) |
+| CIC-IDS2017 | download from https://www.unb.ca/cic/datasets/ids-2017.html, `nexus import cicids2017 --file …` |
+| Deploy/config changes | `nexus import changes`, `/api/v1/ingest/lines` with `source=changes`, or the GitHub client |
+
+Datasets are never redistributed; adapters record provenance and licence notes. See
+[docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md).
+
+## 11. Demo
+
+```bash
+python scripts/run_demo.py --list
+python scripts/run_demo.py --scenario database_connection_exhaustion        # interactive approval
+python scripts/run_demo.py --scenario dns_exfiltration --approve 0
+```
+
+The scenario only injects a fault into simulated telemetry (with distractors such as an unrelated deploy minutes
+before onset). Nexus is given a symptom-level alert and must find the cause; the ground truth is printed after the
+report. In the UI, *Dashboard → Start demo incident* does the same against the database.
+
+## 12. API
+
+Interactive docs at `/docs` (disabled in production). Main groups (all under `/api/v1`):
+`auth` (register, login, refresh, logout, me), `users`, `incidents` (+ `/demo`, `/{id}/timeline`, `/{id}/evidence`,
+`/{id}/report`, `/{id}/investigations`), `investigations` (start with idempotency key, get, cancel, resume,
+`/{id}/events` SSE), `remediations` (list, propose, approve, reject), `integrations` (list, health, test), `tools`,
+`topology`, `network/findings`, `knowledge` (documents, incident import, search, seed), `evaluations`, `ingest`
+(lines, upload, otlp). Health: `/health`, `/ready`.
+
+## 13. Evaluation
+
+`nexus benchmark` runs 80 seeded scenarios: 60 standard faults across 14 categories, 15 hard cases (weaker faults,
+distractor deploys to symptom services, and dropped signals — no traces, no target metrics, no target logs, no
+change events) and 5 healthy controls. Latest deterministic run (from `reports/benchmark.md`):
+
+| metric | direct log analysis | RAG only | Nexus |
+|---|---|---|---|
+| root-cause top-1 | 0.533 | 0.480 | 1.000 |
+| root-cause Recall@3 | 0.640 | 0.507 | 1.000 |
+| MRR | 0.589 | 0.496 | 1.000 |
+| unsupported causal attribution rate | 0.467 | 0.520 | 0.000 |
+| false-positive rate (healthy controls) | 1.000 | 1.000 | 0.000 |
+| remediation verification success | — | — | 0.973 |
+| p50 latency | 0.006 s | 0.003 s | 1.27 s |
+
+**Read this carefully:** the scenarios come from Nexus' own simulator and the hypothesis rules were written by the
+same author, so a perfect score shows the pipeline is internally consistent and robust to the simulated
+distractors and dropout — not that it is 100% accurate on real incidents. The baselines are deterministic proxies
+unless an LLM is configured. Methodology and caveats: [docs/EVALUATION.md](docs/EVALUATION.md).
+
+## 14. Security model
+
+Summary: Argon2id passwords; 15-minute JWTs; rotating refresh tokens with family revocation on reuse; RBAC
+(viewer < user < admin; only admins approve remediation); every query tenant-scoped; ORM-only data access;
+request/upload size limits, file-type and name validation; security headers and CSP; per-IP rate limits
+(Redis-backed when available); redaction of secrets/PII before LLMs, MCP clients and audit logs; telemetry wrapped
+as untrusted data; tools are read-only except `create_incident`; every tool call, login and approval is audited;
+containers run as non-root; databases are not published. Details: [docs/SECURITY.md](docs/SECURITY.md) and
+[SECURITY.md](SECURITY.md).
+
+## 15. Deployment
+
+Images are built and pushed to GHCR on version tags (`docker-publish.yml`). There is no automatic production
+deployment; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for a production checklist.
+
+## 16. Limitations
+
+- The benchmark is synthetic (see above). Real-world accuracy has not been measured on labelled production incidents.
+- Live OpenSearch/Prometheus/Tempo adapters are unit-tested against recorded API shapes; the full Astronomy Shop
+  live-mode loop has not yet been run end-to-end in CI (Docker Hub was not reachable from the build environment).
+- Hypothesis scores are heuristic evidence weights, not calibrated probabilities.
+- The Docker remediation executor only supports restarts of allowlisted containers; other actions are recommendations.
+- Vector similarity is computed in Python after a tenant-scoped fetch; fine for thousands of chunks, not millions.
+- The simulated environment fast-forwards post-remediation telemetry; with live backends verification needs the
+  real system to run for the settle period.
+
+## 17. Roadmap
+
+Progress is tracked in [docs/IMPLEMENTATION_CHECKLIST.md](docs/IMPLEMENTATION_CHECKLIST.md). Next: live-mode
+end-to-end test with Astronomy Shop fault flags, pgvector ANN search in SQL, LLM-assisted evaluation with DeepEval,
+CIC-IDS2017 flow-level evaluation, Kubernetes executor with dry-run, calibration of evidence scores on labelled data.
+
+## Licence
+
+Apache-2.0. Datasets referenced here keep their own licences and are not redistributed.
