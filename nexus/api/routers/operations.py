@@ -28,9 +28,15 @@ router = APIRouter(prefix="/api/v1")
 # ---------------------------------------------------------------- remediation
 
 
-@router.post("/remediations", response_model=list[RemediationOut], status_code=status.HTTP_201_CREATED,
-             tags=["remediation"])
-async def propose_remediation(body: RemediationProposeIn, p: PrincipalDep, services: ServicesDep) -> list[RemediationOut]:
+@router.post(
+    "/remediations",
+    response_model=list[RemediationOut],
+    status_code=status.HTTP_201_CREATED,
+    tags=["remediation"],
+)
+async def propose_remediation(
+    body: RemediationProposeIn, p: PrincipalDep, services: ServicesDep
+) -> list[RemediationOut]:
     rows = await services.remediation.propose(p, body.incident_id, body.hypothesis_id)
     return [RemediationOut.model_validate(r) for r in rows]
 
@@ -48,12 +54,16 @@ async def _decide(action_id: str, approve: bool, body: DecisionIn, p: Any, servi
 
 
 @router.post("/remediations/{action_id}/approve", response_model=RemediationOut, tags=["remediation"])
-async def approve_remediation(action_id: str, body: DecisionIn, p: AdminDep, services: ServicesDep) -> RemediationOut:
+async def approve_remediation(
+    action_id: str, body: DecisionIn, p: AdminDep, services: ServicesDep
+) -> RemediationOut:
     return await _decide(action_id, True, body, p, services)
 
 
 @router.post("/remediations/{action_id}/reject", response_model=RemediationOut, tags=["remediation"])
-async def reject_remediation(action_id: str, body: DecisionIn, p: AdminDep, services: ServicesDep) -> RemediationOut:
+async def reject_remediation(
+    action_id: str, body: DecisionIn, p: AdminDep, services: ServicesDep
+) -> RemediationOut:
     return await _decide(action_id, False, body, p, services)
 
 
@@ -62,7 +72,7 @@ async def reject_remediation(action_id: str, body: DecisionIn, p: AdminDep, serv
 
 @router.get("/integrations", tags=["integrations"])
 async def list_integrations(p: PrincipalDep, services: ServicesDep) -> list[dict[str, Any]]:
-    return services.integrations.list()
+    return services.integrations.list_integrations()
 
 
 @router.get("/integrations/health", tags=["integrations"])
@@ -71,7 +81,9 @@ async def integrations_health(p: PrincipalDep, services: ServicesDep) -> list[di
 
 
 @router.post("/integrations/test", tags=["integrations"])
-async def test_integration(p: AdminDep, services: ServicesDep, name: str = Form(..., max_length=50)) -> dict[str, Any]:
+async def test_integration(
+    p: AdminDep, services: ServicesDep, name: str = Form(..., max_length=50)
+) -> dict[str, Any]:
     return await services.integrations.test(name)
 
 
@@ -86,8 +98,9 @@ async def list_tools(p: PrincipalDep, services: ServicesDep) -> list[dict[str, A
 
 @router.post("/knowledge/documents", status_code=status.HTTP_201_CREATED, tags=["knowledge"])
 async def add_document(body: DocumentIn, p: PrincipalDep, services: ServicesDep) -> dict[str, Any]:
-    doc_id, created = await services.knowledge.add_document(p, body.title, body.text, body.doc_type, body.source,
-                                                            body.services, body.tags, body.visibility)
+    doc_id, created = await services.knowledge.add_document(
+        p, body.title, body.text, body.doc_type, body.source, body.services, body.tags, body.visibility
+    )
     return {"id": doc_id, "created": created}
 
 
@@ -97,7 +110,9 @@ async def list_documents(p: PrincipalDep, services: ServicesDep) -> list[dict[st
 
 
 @router.post("/knowledge/incidents/import", tags=["knowledge"])
-async def import_incidents(body: HistoricalImportIn, p: PrincipalDep, services: ServicesDep) -> dict[str, int]:
+async def import_incidents(
+    body: HistoricalImportIn, p: PrincipalDep, services: ServicesDep
+) -> dict[str, int]:
     try:
         items = [HistoricalIncidentIn.model_validate(i) for i in body.incidents]
     except ValueError as exc:
@@ -121,7 +136,12 @@ async def seed_knowledge(p: AdminDep, services: ServicesDep) -> dict[str, int]:
 # ---------------------------------------------------------------- evaluation
 
 
-@router.post("/evaluations/run", response_model=EvaluationOut, status_code=status.HTTP_202_ACCEPTED, tags=["evaluation"])
+@router.post(
+    "/evaluations/run",
+    response_model=EvaluationOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    tags=["evaluation"],
+)
 async def run_evaluation(body: EvaluationIn, p: AdminDep, services: ServicesDep) -> EvaluationOut:
     run = await services.evaluations.create(p, body.model_dump())
     await services.runner.run_evaluation(run.id)
@@ -130,7 +150,7 @@ async def run_evaluation(body: EvaluationIn, p: AdminDep, services: ServicesDep)
 
 @router.get("/evaluations", response_model=list[EvaluationOut], tags=["evaluation"])
 async def list_evaluations(p: PrincipalDep, services: ServicesDep) -> list[EvaluationOut]:
-    return [EvaluationOut.model_validate(r) for r in await services.evaluations.list(p)]
+    return [EvaluationOut.model_validate(r) for r in await services.evaluations.list_runs(p)]
 
 
 @router.get("/evaluations/{evaluation_id}", response_model=EvaluationOut, tags=["evaluation"])
@@ -149,15 +169,22 @@ async def ingest_lines(body: IngestLinesIn, p: PrincipalDep, services: ServicesD
 
 
 @router.post("/ingest/upload", tags=["ingestion"])
-async def ingest_upload(p: PrincipalDep, services: ServicesDep, file: UploadFile = File(...),
-                        source: str = Form("generic", max_length=50), service: str | None = Form(None, max_length=200),
-                        dataset: str | None = Form(None, max_length=30)) -> dict[str, Any]:
+async def ingest_upload(
+    p: PrincipalDep,
+    services: ServicesDep,
+    file: UploadFile = File(...),
+    source: str = Form("generic", max_length=50),
+    service: str | None = Form(None, max_length=200),
+    dataset: str | None = Form(None, max_length=30),
+) -> dict[str, Any]:
     """Upload a log/telemetry file. File names are validated; content is parsed in memory, never written by name."""
     if p.role == "viewer":
         raise ForbiddenError("viewers cannot ingest data")
     name = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
     if not ALLOWED_UPLOAD.match(name):
-        raise ValidationFailed("unsupported file name/type; allowed: .log .txt .json .jsonl .ndjson .csv .tsv")
+        raise ValidationFailed(
+            "unsupported file name/type; allowed: .log .txt .json .jsonl .ndjson .csv .tsv"
+        )
     limit = services.container.settings.max_upload_bytes
     raw = await file.read(limit + 1)
     if len(raw) > limit:
@@ -175,7 +202,9 @@ async def ingest_upload(p: PrincipalDep, services: ServicesDep, file: UploadFile
 
 
 @router.post("/ingest/otlp/{signal}", tags=["ingestion"])
-async def ingest_otlp(signal: str, payload: dict[str, Any], p: PrincipalDep, services: ServicesDep) -> dict[str, int]:
+async def ingest_otlp(
+    signal: str, payload: dict[str, Any], p: PrincipalDep, services: ServicesDep
+) -> dict[str, int]:
     """OTLP/JSON receiver (logs, traces, metrics) so any OTel collector/app can export straight to Nexus."""
     if signal not in ("logs", "traces", "metrics"):
         raise ValidationFailed("signal must be logs, traces or metrics")

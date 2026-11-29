@@ -50,16 +50,33 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             await svc.container.close()
 
     prod = settings.environment == Environment.PRODUCTION
-    app = FastAPI(title="Nexus Incident Intelligence API", version=__version__, lifespan=lifespan,
-                  docs_url=None if prod else "/docs", redoc_url=None if prod else "/redoc",
-                  description="Agentic incident investigation: multi-signal telemetry correlation, evidence-backed "
-                              "root cause analysis, network investigation and verified remediation.")
-    app.add_middleware(RateLimiter, per_minute=settings.api_rate_limit_per_minute,
-                       auth_per_minute=settings.auth_rate_limit_per_minute)
-    app.add_middleware(BodySizeLimit, max_bytes=settings.max_request_bytes, upload_max_bytes=settings.max_upload_bytes,
-                       upload_prefixes=("/api/v1/ingest/upload", "/api/v1/ingest/otlp", "/api/v1/ingest/lines"))
-    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
-                       allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type", "X-Request-ID"])
+    app = FastAPI(
+        title="Nexus Incident Intelligence API",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url=None if prod else "/docs",
+        redoc_url=None if prod else "/redoc",
+        description="Agentic incident investigation: multi-signal telemetry correlation, evidence-backed "
+        "root cause analysis, network investigation and verified remediation.",
+    )
+    app.add_middleware(
+        RateLimiter,
+        per_minute=settings.api_rate_limit_per_minute,
+        auth_per_minute=settings.auth_rate_limit_per_minute,
+    )
+    app.add_middleware(
+        BodySizeLimit,
+        max_bytes=settings.max_request_bytes,
+        upload_max_bytes=settings.max_upload_bytes,
+        upload_prefixes=("/api/v1/ingest/upload", "/api/v1/ingest/otlp", "/api/v1/ingest/lines"),
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    )
     app.add_middleware(CorrelationAndHeaders, hsts=prod)
 
     @app.exception_handler(AppError)
@@ -97,8 +114,10 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             except Exception as exc:
                 checks["redis"] = f"error: {type(exc).__name__}"
         ok = all(v == "ok" for v in checks.values())
-        return JSONResponse(status_code=200 if ok else 503, content={"status": "ready" if ok else "not_ready",
-                                                                      "checks": checks})
+        return JSONResponse(
+            status_code=200 if ok else 503,
+            content={"status": "ready" if ok else "not_ready", "checks": checks},
+        )
 
     app.include_router(auth.router)
     app.include_router(incidents.router)
@@ -121,4 +140,3 @@ def _err(code: str, message: str, details: Any = None) -> dict[str, Any]:
     if details:
         body["error"]["details"] = details
     return body
-

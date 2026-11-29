@@ -107,7 +107,9 @@ class PatternDelta:
 
 
 def compare_windows(
-    baseline: dict[str, PatternStats], incident: dict[str, PatternStats], baseline_seconds: float,
+    baseline: dict[str, PatternStats],
+    incident: dict[str, PatternStats],
+    baseline_seconds: float,
     incident_seconds: float,
 ) -> list[PatternDelta]:
     """Rank templates by how much their rate rose in the incident window relative to baseline."""
@@ -118,7 +120,9 @@ def compare_windows(
         b_rate = (b_count + 0.5) / max(baseline_seconds, 1.0)  # +0.5 smoothing avoids division by zero
         i_rate = st.count / max(incident_seconds, 1.0)
         deltas.append(PatternDelta(st, b_count, st.count, i_rate / b_rate, novel=b_count == 0))
-    deltas.sort(key=lambda d: (d.stats.max_severity >= Severity.ERROR, d.rate_ratio, d.incident_count), reverse=True)
+    deltas.sort(
+        key=lambda d: (d.stats.max_severity >= Severity.ERROR, d.rate_ratio, d.incident_count), reverse=True
+    )
     return deltas
 
 

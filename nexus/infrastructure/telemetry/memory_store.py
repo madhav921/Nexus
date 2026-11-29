@@ -70,31 +70,59 @@ class MemoryTelemetryStore:
                 break
         return out
 
-    async def query_metric(self, tenant_id: str, name: str, start: datetime, end: datetime,
-                           service: str | None = None) -> list[MetricPoint]:
-        return [p for p in self.metrics[tenant_id] if p.name == name and start <= p.timestamp <= end
-                and (service is None or p.service == service)]
+    async def query_metric(
+        self, tenant_id: str, name: str, start: datetime, end: datetime, service: str | None = None
+    ) -> list[MetricPoint]:
+        return [
+            p
+            for p in self.metrics[tenant_id]
+            if p.name == name and start <= p.timestamp <= end and (service is None or p.service == service)
+        ]
 
-    async def list_series(self, tenant_id: str, start: datetime, end: datetime,
-                          service: str | None = None) -> list[tuple[str, str | None]]:
-        return sorted({(p.name, p.service) for p in self.metrics[tenant_id] if start <= p.timestamp <= end
-                       and (service is None or p.service == service)}, key=lambda x: (x[0], x[1] or ""))
+    async def list_series(
+        self, tenant_id: str, start: datetime, end: datetime, service: str | None = None
+    ) -> list[tuple[str, str | None]]:
+        return sorted(
+            {
+                (p.name, p.service)
+                for p in self.metrics[tenant_id]
+                if start <= p.timestamp <= end and (service is None or p.service == service)
+            },
+            key=lambda x: (x[0], x[1] or ""),
+        )
 
     async def get_trace(self, tenant_id: str, trace_id: str) -> list[Span]:
         return sorted((s for s in self.spans[tenant_id] if s.trace_id == trace_id), key=lambda s: s.start)
 
-    async def find_spans(self, tenant_id: str, start: datetime, end: datetime, service: str | None = None,
-                         errors_only: bool = False, limit: int = 2000) -> list[Span]:
+    async def find_spans(
+        self,
+        tenant_id: str,
+        start: datetime,
+        end: datetime,
+        service: str | None = None,
+        errors_only: bool = False,
+        limit: int = 2000,
+    ) -> list[Span]:
         out = []
         for s in self.spans[tenant_id]:
-            if start <= s.start <= end and (service is None or s.service == service) and (
-                    not errors_only or s.status == SpanStatus.ERROR):
+            if (
+                start <= s.start <= end
+                and (service is None or s.service == service)
+                and (not errors_only or s.status == SpanStatus.ERROR)
+            ):
                 out.append(s)
                 if len(out) >= limit:
                     break
         return out
 
-    async def get_changes(self, tenant_id: str, start: datetime, end: datetime,
-                          service: str | None = None) -> list[ChangeEvent]:
-        return sorted((c for c in self.changes[tenant_id] if start <= c.timestamp <= end
-                       and (service is None or c.service == service)), key=lambda c: c.timestamp)
+    async def get_changes(
+        self, tenant_id: str, start: datetime, end: datetime, service: str | None = None
+    ) -> list[ChangeEvent]:
+        return sorted(
+            (
+                c
+                for c in self.changes[tenant_id]
+                if start <= c.timestamp <= end and (service is None or c.service == service)
+            ),
+            key=lambda c: c.timestamp,
+        )

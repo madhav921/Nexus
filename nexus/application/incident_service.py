@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -40,16 +41,33 @@ class IncidentService:
     def __init__(self, c: Container) -> None:
         self.c = c
 
-    async def create(self, p: Principal, title: str, description: str, window_start: datetime, window_end: datetime,
-                     services: list[str], environment: str | None = None, simulation: dict[str, Any] | None = None) -> Incident:
+    async def create(
+        self,
+        p: Principal,
+        title: str,
+        description: str,
+        window_start: datetime,
+        window_end: datetime,
+        services: list[str],
+        environment: str | None = None,
+        simulation: dict[str, Any] | None = None,
+    ) -> Incident:
         if window_end <= window_start:
             raise ValidationFailed("window_end must be after window_start")
         if window_end - window_start > timedelta(hours=72):
             raise ValidationFailed("incident window may not exceed 72h")
         async with self.c.db.session() as s:
-            inc = Incident(tenant_id=p.tenant_id, title=title, description=description, window_start=window_start,
-                           window_end=window_end, services=services, environment=environment, created_by=p.user_id,
-                           simulation=simulation)
+            inc = Incident(
+                tenant_id=p.tenant_id,
+                title=title,
+                description=description,
+                window_start=window_start,
+                window_end=window_end,
+                services=services,
+                environment=environment,
+                created_by=p.user_id,
+                simulation=simulation,
+            )
             s.add(inc)
             await s.flush()
         await self.c.audit.record(p.tenant_id, p.email or p.user_id, "incident:create", inc.id, "success", {})
@@ -57,14 +75,18 @@ class IncidentService:
 
     async def get(self, p: Principal, incident_id: str) -> Incident:
         async with self.c.db.session() as s:
-            inc = (await s.execute(select(Incident).where(Incident.id == incident_id,
-                                                          Incident.tenant_id == p.tenant_id))).scalar_one_or_none()
+            inc = (
+                await s.execute(
+                    select(Incident).where(Incident.id == incident_id, Incident.tenant_id == p.tenant_id)
+                )
+            ).scalar_one_or_none()
         if inc is None:
             raise NotFoundError("incident not found")
         return inc
 
-    async def list(self, p: Principal, limit: int, offset: int, status: str | None, severity: str | None,
-                   q: str | None) -> tuple[list[Incident], int]:
+    async def list_incidents(
+        self, p: Principal, limit: int, offset: int, status: str | None, severity: str | None, q: str | None
+    ) -> tuple[list[Incident], int]:
         conds = [Incident.tenant_id == p.tenant_id]
         if status:
             conds.append(Incident.status == status)
@@ -75,20 +97,45 @@ class IncidentService:
             conds.append(or_(Incident.title.ilike(like), Incident.description.ilike(like)))
         async with self.c.db.session() as s:
             total = (await s.execute(select(func.count()).select_from(Incident).where(*conds))).scalar_one()
-            rows = (await s.execute(select(Incident).where(*conds).order_by(Incident.created_at.desc())
-                                    .limit(limit).offset(offset))).scalars().all()
+            rows = (
+                (
+                    await s.execute(
+                        select(Incident)
+                        .where(*conds)
+                        .order_by(Incident.created_at.desc())
+                        .limit(limit)
+                        .offset(offset)
+                    )
+                )
+                .scalars()
+                .all()
+            )
         return list(rows), int(total)
 
-    async def evidence(self, p: Principal, incident_id: str, signal: str | None, limit: int, offset: int
-                       ) -> tuple[list[EvidenceRecord], int]:
+    async def evidence(
+        self, p: Principal, incident_id: str, signal: str | None, limit: int, offset: int
+    ) -> tuple[list[EvidenceRecord], int]:
         await self.get(p, incident_id)
         conds = [EvidenceRecord.tenant_id == p.tenant_id, EvidenceRecord.incident_id == incident_id]
         if signal:
             conds.append(EvidenceRecord.signal == signal)
         async with self.c.db.session() as s:
-            total = (await s.execute(select(func.count()).select_from(EvidenceRecord).where(*conds))).scalar_one()
-            rows = (await s.execute(select(EvidenceRecord).where(*conds).order_by(EvidenceRecord.score.desc())
-                                    .limit(limit).offset(offset))).scalars().all()
+            total = (
+                await s.execute(select(func.count()).select_from(EvidenceRecord).where(*conds))
+            ).scalar_one()
+            rows = (
+                (
+                    await s.execute(
+                        select(EvidenceRecord)
+                        .where(*conds)
+                        .order_by(EvidenceRecord.score.desc())
+                        .limit(limit)
+                        .offset(offset)
+                    )
+                )
+                .scalars()
+                .all()
+            )
         return list(rows), int(total)
 
     # ------------------------------------------------------------------ demo environment
@@ -102,17 +149,29 @@ class IncidentService:
         sim = Simulator(spec, start=start)
         await write_result(self.c.store, p.tenant_id, sim.generate())
         alert = sim.onset + timedelta(minutes=3)
-        title = ("Network security alert: anomalous traffic detected by sensors" if spec.domain == "security"
-                 else "Elevated error rate / latency on customer-facing services")
-        return await self.create(p, title, f"[demo scenario] Alert fired by monitoring. Scenario id: {spec.scenario_id}",
-                                 alert - timedelta(minutes=10), sim.end, [], environment="demo",
-                                 simulation={"scenario_id": spec.scenario_id, "start": start.isoformat()})
+        title = (
+            "Network security alert: anomalous traffic detected by sensors"
+            if spec.domain == "security"
+            else "Elevated error rate / latency on customer-facing services"
+        )
+        return await self.create(
+            p,
+            title,
+            f"[demo scenario] Alert fired by monitoring. Scenario id: {spec.scenario_id}",
+            alert - timedelta(minutes=10),
+            sim.end,
+            [],
+            environment="demo",
+            simulation={"scenario_id": spec.scenario_id, "start": start.isoformat()},
+        )
 
 
 def _sim_for(inc: Incident) -> Simulator | None:
     if not inc.simulation:
         return None
-    sim = Simulator(get_scenario(inc.simulation["scenario_id"]), start=datetime.fromisoformat(inc.simulation["start"]))
+    sim = Simulator(
+        get_scenario(inc.simulation["scenario_id"]), start=datetime.fromisoformat(inc.simulation["start"])
+    )
     if inc.simulation.get("resolved_at"):
         sim.resolved_at = datetime.fromisoformat(inc.simulation["resolved_at"])
     return sim
@@ -123,40 +182,77 @@ class InvestigationService:
         self.c = c
         self.incidents = incidents
 
-    async def create(self, p: Principal, incident_id: str, idempotency_key: str | None) -> tuple[Investigation, bool]:
+    async def create(
+        self, p: Principal, incident_id: str, idempotency_key: str | None
+    ) -> tuple[Investigation, bool]:
         if p.role == "viewer":
             raise ForbiddenError("viewers cannot start investigations")
         inc = await self.incidents.get(p, incident_id)
         async with self.c.db.session() as s:
             if idempotency_key:
-                existing = (await s.execute(select(Investigation).where(
-                    Investigation.tenant_id == p.tenant_id, Investigation.idempotency_key == idempotency_key))).scalar_one_or_none()
+                existing = (
+                    await s.execute(
+                        select(Investigation).where(
+                            Investigation.tenant_id == p.tenant_id,
+                            Investigation.idempotency_key == idempotency_key,
+                        )
+                    )
+                ).scalar_one_or_none()
                 if existing:
                     return existing, False
-            running = (await s.execute(select(Investigation).where(
-                Investigation.incident_id == inc.id, Investigation.status.in_(["queued", "running"])))).scalar_one_or_none()
+            running = (
+                await s.execute(
+                    select(Investigation).where(
+                        Investigation.incident_id == inc.id, Investigation.status.in_(["queued", "running"])
+                    )
+                )
+            ).scalar_one_or_none()
             if running:
                 raise ConflictError(f"investigation {running.id} is already in progress for this incident")
-            inv = Investigation(tenant_id=p.tenant_id, incident_id=inc.id, idempotency_key=idempotency_key,
-                                created_by=p.user_id, mode="deterministic" if self.c.settings.deterministic_mode else "llm-assisted")
+            inv = Investigation(
+                tenant_id=p.tenant_id,
+                incident_id=inc.id,
+                idempotency_key=idempotency_key,
+                created_by=p.user_id,
+                mode="deterministic" if self.c.settings.deterministic_mode else "llm-assisted",
+            )
             s.add(inv)
             await s.flush()
         return inv, True
 
     async def get(self, p: Principal, investigation_id: str) -> Investigation:
         async with self.c.db.session() as s:
-            inv = (await s.execute(select(Investigation).where(Investigation.id == investigation_id,
-                                                               Investigation.tenant_id == p.tenant_id))).scalar_one_or_none()
+            inv = (
+                await s.execute(
+                    select(Investigation).where(
+                        Investigation.id == investigation_id, Investigation.tenant_id == p.tenant_id
+                    )
+                )
+            ).scalar_one_or_none()
         if inv is None:
             raise NotFoundError("investigation not found")
         return inv
 
-    async def events(self, p: Principal, investigation_id: str, after_id: int = 0) -> list[InvestigationEvent]:
+    async def events(
+        self, p: Principal, investigation_id: str, after_id: int = 0
+    ) -> list[InvestigationEvent]:
         await self.get(p, investigation_id)
         async with self.c.db.session() as s:
-            rows = (await s.execute(select(InvestigationEvent).where(
-                InvestigationEvent.investigation_id == investigation_id, InvestigationEvent.id > after_id)
-                .order_by(InvestigationEvent.id).limit(500))).scalars().all()
+            rows = (
+                (
+                    await s.execute(
+                        select(InvestigationEvent)
+                        .where(
+                            InvestigationEvent.investigation_id == investigation_id,
+                            InvestigationEvent.id > after_id,
+                        )
+                        .order_by(InvestigationEvent.id)
+                        .limit(500)
+                    )
+                )
+                .scalars()
+                .all()
+            )
         return list(rows)
 
     async def cancel(self, p: Principal, investigation_id: str) -> Investigation:
@@ -169,20 +265,30 @@ class InvestigationService:
             row.cancel_requested = True
             if row.status in ("queued", "awaiting_approval"):
                 row.status, row.finished_at = "cancelled", datetime.now(UTC)
-        await self.c.audit.record(p.tenant_id, p.email or p.user_id, "investigation:cancel", inv.id, "success", {})
+        await self.c.audit.record(
+            p.tenant_id, p.email or p.user_id, "investigation:cancel", inv.id, "success", {}
+        )
         return await self.get(p, investigation_id)
 
     # ------------------------------------------------------------------ execution (worker side)
     async def _progress_fn(self, inv: Investigation) -> Any:
         async def progress(stage: str, message: str, payload: dict[str, Any]) -> None:
             async with self.c.db.session() as s:
-                s.add(InvestigationEvent(investigation_id=inv.id, tenant_id=inv.tenant_id, stage=stage,
-                                         message=message[:2000], payload=payload))
+                s.add(
+                    InvestigationEvent(
+                        investigation_id=inv.id,
+                        tenant_id=inv.tenant_id,
+                        stage=stage,
+                        message=message[:2000],
+                        payload=payload,
+                    )
+                )
                 row = await s.get(Investigation, inv.id)
                 if row is not None:
                     row.stage = stage
                     if row.cancel_requested:
                         raise asyncio.CancelledError("cancel requested")
+
         return progress
 
     def _sim_hooks(self, inc: Incident) -> tuple[ActionExecutor | None, Any]:
@@ -205,8 +311,11 @@ class InvestigationService:
     async def _lock(self, investigation_id: str) -> Any:
         if self.c.redis is None:
             return None
-        lock = self.c.redis.lock(f"nexus:investigation:{investigation_id}",
-                                 timeout=self.c.settings.investigation_deadline_seconds + 120, blocking=False)
+        lock = self.c.redis.lock(
+            f"nexus:investigation:{investigation_id}",
+            timeout=self.c.settings.investigation_deadline_seconds + 120,
+            blocking=False,
+        )
         if not await lock.acquire():
             raise ConflictError("investigation is being processed by another worker")
         return lock
@@ -231,12 +340,26 @@ class InvestigationService:
                 inc.status = "investigating"
             executor, post_action = self._sim_hooks(inc)
             principal_role = "admin"  # the workflow itself is trusted; user authorisation happened at the API
-            rt = self.c.engine.runtime(inv.tenant_id, f"investigation:{inv.id}", principal_role, inv.id,
-                                       progress=await self._progress_fn(inv), post_action=post_action, executor=executor)
-            ctx = IncidentContext(incident_id=inc.id, tenant_id=inc.tenant_id, title=inc.title,
-                                  description=inc.description, window_start=inc.window_start, window_end=inc.window_end,
-                                  services_hint=list(inc.services or []), environment=inc.environment,
-                                  domain_hint=Domain.SECURITY if inc.domain == "security" else None)
+            rt = self.c.engine.runtime(
+                inv.tenant_id,
+                f"investigation:{inv.id}",
+                principal_role,
+                inv.id,
+                progress=await self._progress_fn(inv),
+                post_action=post_action,
+                executor=executor,
+            )
+            ctx = IncidentContext(
+                incident_id=inc.id,
+                tenant_id=inc.tenant_id,
+                title=inc.title,
+                description=inc.description,
+                window_start=inc.window_start,
+                window_end=inc.window_end,
+                services_hint=list(inc.services or []),
+                environment=inc.environment,
+                domain_hint=Domain.SECURITY if inc.domain == "security" else None,
+            )
             try:
                 if resume or resume_value is not None:
                     out = await self.c.engine.resume(inv.id, rt, resume_value)
@@ -255,12 +378,12 @@ class InvestigationService:
                 return row.status if row else "unknown"
         finally:
             if lock is not None:
-                try:
+                with contextlib.suppress(Exception):  # the lock may already have expired
                     await lock.release()
-                except Exception:  # noqa: S110 - lock may have expired; nothing else to do
-                    pass
 
-    async def _finish(self, inv_id: str, status: str, result: dict[str, Any] | None, error: str | None) -> None:
+    async def _finish(
+        self, inv_id: str, status: str, result: dict[str, Any] | None, error: str | None
+    ) -> None:
         async with self.c.db.session() as s:
             row = await s.get(Investigation, inv_id)
             if row is None:
@@ -281,37 +404,87 @@ class InvestigationService:
             assert inv is not None
             inc = await s.get(Incident, inv.incident_id)
             assert inc is not None
-            existing = set((await s.execute(select(EvidenceRecord.evidence_id).where(
-                EvidenceRecord.investigation_id == inv_id))).scalars().all())
+            existing = set(
+                (
+                    await s.execute(
+                        select(EvidenceRecord.evidence_id).where(EvidenceRecord.investigation_id == inv_id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
             for eid, e in (out.get("evidence") or {}).items():
                 if eid in existing:
                     continue
-                s.add(EvidenceRecord(evidence_id=eid, investigation_id=inv_id, incident_id=inc.id, tenant_id=inc.tenant_id,
-                                     signal=e["signal"], kind=e["kind"], agent=e["agent"], summary=e["summary"][:4000],
-                                     service=e.get("service") or e.get("host"),
-                                     timestamp=datetime.fromisoformat(e["timestamp"]) if e.get("timestamp") else None,
-                                     tags=e.get("tags", []), references=e.get("references", []), data=e.get("data", {}),
-                                     score=e.get("score", 0.0)))
+                s.add(
+                    EvidenceRecord(
+                        evidence_id=eid,
+                        investigation_id=inv_id,
+                        incident_id=inc.id,
+                        tenant_id=inc.tenant_id,
+                        signal=e["signal"],
+                        kind=e["kind"],
+                        agent=e["agent"],
+                        summary=e["summary"][:4000],
+                        service=e.get("service") or e.get("host"),
+                        timestamp=datetime.fromisoformat(e["timestamp"]) if e.get("timestamp") else None,
+                        tags=e.get("tags", []),
+                        references=e.get("references", []),
+                        data=e.get("data", {}),
+                        score=e.get("score", 0.0),
+                    )
+                )
             if plan:
                 for a in plan.actions:
                     row = await s.get(RemediationActionRecord, a.action_id)
                     if row is None:
-                        row = RemediationActionRecord(id=a.action_id, tenant_id=inc.tenant_id, incident_id=inc.id,
-                                                      investigation_id=inv_id, action_type=a.action_type.value,
-                                                      target=a.target, description=a.description, risk=a.risk.value,
-                                                      preconditions=a.preconditions, expected_result=a.expected_result,
-                                                      parameters={k: v for k, v in a.parameters.items() if not k.startswith("_")})
+                        row = RemediationActionRecord(
+                            id=a.action_id,
+                            tenant_id=inc.tenant_id,
+                            incident_id=inc.id,
+                            investigation_id=inv_id,
+                            action_type=a.action_type.value,
+                            target=a.target,
+                            description=a.description,
+                            risk=a.risk.value,
+                            preconditions=a.preconditions,
+                            expected_result=a.expected_result,
+                            parameters={k: v for k, v in a.parameters.items() if not k.startswith("_")},
+                        )
                         s.add(row)
                     if a.execution_status.value != "not_started":
-                        row.execution_status, row.execution_output = a.execution_status.value, a.execution_output
-            snapshot = {k: out.get(k) for k in ("plan", "hypotheses", "evaluations", "agent_reports", "errors", "llm_notes",
-                                                "verification", "status", "onset")}
+                        row.execution_status, row.execution_output = (
+                            a.execution_status.value,
+                            a.execution_output,
+                        )
+            snapshot = {
+                k: out.get(k)
+                for k in (
+                    "plan",
+                    "hypotheses",
+                    "evaluations",
+                    "agent_reports",
+                    "errors",
+                    "llm_notes",
+                    "verification",
+                    "status",
+                    "onset",
+                )
+            }
             inv.result, inv.tool_calls = snapshot, inv.tool_calls + tool_calls
             inv.tokens_used = self.c.models.tracker.total_tokens
             inv.cost_usd = self.c.models.tracker.total_cost
             if report:
-                inc.report = {**report, "remediation": out.get("remediation"), "verification": out.get("verification")}
-                inc.category, inc.domain, inc.severity = report["category"], report["domain"], report["severity"]
+                inc.report = {
+                    **report,
+                    "remediation": out.get("remediation"),
+                    "verification": out.get("verification"),
+                }
+                inc.category, inc.domain, inc.severity = (
+                    report["category"],
+                    report["domain"],
+                    report["severity"],
+                )
             if interrupted:
                 inv.status, inc.status = "awaiting_approval", "awaiting_approval"
             else:
@@ -327,19 +500,30 @@ class RemediationService:
 
     async def get(self, p: Principal, action_id: str) -> RemediationActionRecord:
         async with self.c.db.session() as s:
-            row = (await s.execute(select(RemediationActionRecord).where(
-                RemediationActionRecord.id == action_id, RemediationActionRecord.tenant_id == p.tenant_id))).scalar_one_or_none()
+            row = (
+                await s.execute(
+                    select(RemediationActionRecord).where(
+                        RemediationActionRecord.id == action_id,
+                        RemediationActionRecord.tenant_id == p.tenant_id,
+                    )
+                )
+            ).scalar_one_or_none()
         if row is None:
             raise NotFoundError("remediation action not found")
         return row
 
-    async def propose(self, p: Principal, incident_id: str, hypothesis_id: str | None) -> list[RemediationActionRecord]:
+    async def propose(
+        self, p: Principal, incident_id: str, hypothesis_id: str | None
+    ) -> list[RemediationActionRecord]:
         """Generate allowlisted actions for a hypothesis in the incident's report (recommendation only)."""
         if p.role == "viewer":
             raise ForbiddenError("viewers cannot propose remediation")
         inc = await self.incidents.get(p, incident_id)
         hyps = [RootCauseHypothesis.model_validate(h) for h in (inc.report or {}).get("hypotheses", [])]
-        hyp = next((h for h in hyps if h.hypothesis_id == hypothesis_id), hyps[0] if hyps and not hypothesis_id else None)
+        hyp = next(
+            (h for h in hyps if h.hypothesis_id == hypothesis_id),
+            hyps[0] if hyps and not hypothesis_id else None,
+        )
         if hyp is None:
             raise NotFoundError("hypothesis not found in the incident report")
         plan = plan_remediation(hyp, [])
@@ -348,16 +532,25 @@ class RemediationService:
             for a in plan.actions:
                 row = await s.get(RemediationActionRecord, a.action_id)
                 if row is None:
-                    row = RemediationActionRecord(id=a.action_id, tenant_id=p.tenant_id, incident_id=inc.id,
-                                                  action_type=a.action_type.value, target=a.target,
-                                                  description=a.description, risk=a.risk.value,
-                                                  preconditions=a.preconditions, expected_result=a.expected_result,
-                                                  parameters=a.parameters)
+                    row = RemediationActionRecord(
+                        id=a.action_id,
+                        tenant_id=p.tenant_id,
+                        incident_id=inc.id,
+                        action_type=a.action_type.value,
+                        target=a.target,
+                        description=a.description,
+                        risk=a.risk.value,
+                        preconditions=a.preconditions,
+                        expected_result=a.expected_result,
+                        parameters=a.parameters,
+                    )
                     s.add(row)
                 rows.append(row)
         return rows
 
-    async def decide(self, p: Principal, action_id: str, approve: bool, reason: str = "") -> tuple[RemediationActionRecord, str | None]:
+    async def decide(
+        self, p: Principal, action_id: str, approve: bool, reason: str = ""
+    ) -> tuple[RemediationActionRecord, str | None]:
         """Admin approval/rejection. Returns the record and the investigation id to resume once all are decided."""
         if not p.is_admin:
             raise ForbiddenError("only admins can approve or reject remediation actions")
@@ -372,18 +565,40 @@ class RemediationService:
             rec.decided_by, rec.decided_at = p.user_id, datetime.now(UTC)
             if rec.investigation_id:
                 inv = await s.get(Investigation, rec.investigation_id)
-                pending = (await s.execute(select(func.count()).select_from(RemediationActionRecord).where(
-                    RemediationActionRecord.investigation_id == rec.investigation_id,
-                    RemediationActionRecord.approval_status == "pending"))).scalar_one()
+                pending = (
+                    await s.execute(
+                        select(func.count())
+                        .select_from(RemediationActionRecord)
+                        .where(
+                            RemediationActionRecord.investigation_id == rec.investigation_id,
+                            RemediationActionRecord.approval_status == "pending",
+                        )
+                    )
+                ).scalar_one()
                 if inv is not None and inv.status == "awaiting_approval" and pending == 0:
                     resume_id = inv.id
             row = rec
-        await self.c.audit.record(p.tenant_id, p.email or p.user_id, f"remediation:{'approve' if approve else 'reject'}",
-                                  action_id, "success", {"reason": reason[:500]})
+        await self.c.audit.record(
+            p.tenant_id,
+            p.email or p.user_id,
+            f"remediation:{'approve' if approve else 'reject'}",
+            action_id,
+            "success",
+            {"reason": reason[:500]},
+        )
         return row, resume_id
 
     async def decisions(self, investigation_id: str) -> dict[str, str]:
         async with self.c.db.session() as s:
-            rows = (await s.execute(select(RemediationActionRecord).where(
-                RemediationActionRecord.investigation_id == investigation_id))).scalars().all()
+            rows = (
+                (
+                    await s.execute(
+                        select(RemediationActionRecord).where(
+                            RemediationActionRecord.investigation_id == investigation_id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
         return {r.id: r.approval_status for r in rows if r.approval_status in ("approved", "rejected")}

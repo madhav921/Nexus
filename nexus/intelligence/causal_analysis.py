@@ -52,136 +52,216 @@ class Rule:
     next_action: str
 
 
-def S(tag: str, w: float, scope: str = "self", label: str = "") -> Clause:  # noqa: N802
+def S(tag: str, w: float, scope: str = "self", label: str = "") -> Clause:
     return Clause(tag, w, scope, False, label or tag)
 
 
-def X(tag: str, w: float, scope: str = "self", label: str = "") -> Clause:  # noqa: N802
+def X(tag: str, w: float, scope: str = "self", label: str = "") -> Clause:
     return Clause(tag, w, scope, True, label or tag)
 
 
 RULES: list[Rule] = [
-    Rule(C.DB_CONNECTION_EXHAUSTION, (
-        S("log:sig:db_pool", 3, label="connection-pool exhaustion errors in logs"),
-        S("metric:db_pool_utilization:anomalous", 2.5, label="DB pool utilisation anomaly"),
-        S("metric:db_pool_utilization:threshold", 1, label="DB pool at capacity"),
-        S("metric:db_connection_wait_ms:anomalous", 1.5, label="connection wait time anomaly"),
-        S("metric:db_connections_active:anomalous", 1),
-        S("trace:origin", 1, label="traces show errors originating in this service"),
-        S("metric:latency_p99_ms:anomalous", 0.5),
-        X("metric:db_pool_utilization:normal", 3, label="DB pool utilisation normal"),
-    ), ("log:sig:db_pool", "metric:db_pool_utilization:anomalous"),
+    Rule(
+        C.DB_CONNECTION_EXHAUSTION,
+        (
+            S("log:sig:db_pool", 3, label="connection-pool exhaustion errors in logs"),
+            S("metric:db_pool_utilization:anomalous", 2.5, label="DB pool utilisation anomaly"),
+            S("metric:db_pool_utilization:threshold", 1, label="DB pool at capacity"),
+            S("metric:db_connection_wait_ms:anomalous", 1.5, label="connection wait time anomaly"),
+            S("metric:db_connections_active:anomalous", 1),
+            S("trace:origin", 1, label="traces show errors originating in this service"),
+            S("metric:latency_p99_ms:anomalous", 0.5),
+            X("metric:db_pool_utilization:normal", 3, label="DB pool utilisation normal"),
+        ),
+        ("log:sig:db_pool", "metric:db_pool_utilization:anomalous"),
         "Database connection pool of {c} is exhausted; requests fail or block waiting for a connection.",
-        "Check active DB sessions/slow queries; consider raising the pool size or fixing leaked connections."),
-    Rule(C.DEPLOYMENT_REGRESSION, (
-        S("change:deployment:precedes", 3, label="deployment to this service shortly before onset"),
-        S("change:deployment:precedes_far", 1.2),
-        S("log:novel", 1.5, label="new error patterns absent from baseline"),
-        S("log:sig:null_ref", 1.5),
-        S("trace:origin", 2, label="traces show errors originating in this service"),
-        S("metric:error_rate:anomalous", 1),
-        X("metric:error_rate:normal", 3.5, label="error rate normal for the deployed service"),
-        X("change:deployment:after_onset", 2, label="deployment happened after symptoms began"),
-    ), ("change:deployment:precedes", "change:deployment:precedes_far"),
+        "Check active DB sessions/slow queries; consider raising the pool size or fixing leaked connections.",
+    ),
+    Rule(
+        C.DEPLOYMENT_REGRESSION,
+        (
+            S("change:deployment:precedes", 3, label="deployment to this service shortly before onset"),
+            S("change:deployment:precedes_far", 1.2),
+            S("log:novel", 1.5, label="new error patterns absent from baseline"),
+            S("log:sig:null_ref", 1.5),
+            S("trace:origin", 2, label="traces show errors originating in this service"),
+            S("metric:error_rate:anomalous", 1),
+            X("metric:error_rate:normal", 3.5, label="error rate normal for the deployed service"),
+            X("change:deployment:after_onset", 2, label="deployment happened after symptoms began"),
+        ),
+        ("change:deployment:precedes", "change:deployment:precedes_far"),
         "Deployment of {c} introduced a regression that causes request failures.",
-        "Diff the release against the previous version and roll back if errors are confined to the new version."),
-    Rule(C.SERVICE_CRASH, (
-        S("metric:availability:anomalous", 3, label="availability drop"),
-        S("metric:restarts:anomalous", 2, label="restarts"),
-        S("log:sig:crash", 2.5, label="crash/panic logs"),
-        S("log:sig:conn_refused", 2, scope="ref", label="callers report connection refused to this service"),
-        S("trace:origin", 1.5),
-        X("metric:availability:normal", 3, label="availability normal"),
-    ), ("metric:availability:anomalous", "log:sig:crash", "metric:restarts:anomalous"),
+        "Diff the release against the previous version and roll back if errors are confined to the new version.",
+    ),
+    Rule(
+        C.SERVICE_CRASH,
+        (
+            S("metric:availability:anomalous", 3, label="availability drop"),
+            S("metric:restarts:anomalous", 2, label="restarts"),
+            S("log:sig:crash", 2.5, label="crash/panic logs"),
+            S(
+                "log:sig:conn_refused",
+                2,
+                scope="ref",
+                label="callers report connection refused to this service",
+            ),
+            S("trace:origin", 1.5),
+            X("metric:availability:normal", 3, label="availability normal"),
+        ),
+        ("metric:availability:anomalous", "log:sig:crash", "metric:restarts:anomalous"),
         "{c} is crashing or unavailable; dependent services fail when calling it.",
-        "Inspect container exit codes and crash logs; restart and check for crash loops."),
-    Rule(C.DEPENDENCY_TIMEOUT, (
-        S("trace:slow", 3, label="spans in this service are much slower than baseline"),
-        S("metric:latency_p99_ms:anomalous", 1.5, label="p99 latency anomaly"),
-        S("log:sig:timeout", 2.5, scope="ref", label="callers time out calling this service"),
-        S("trace:origin", 1),
-        X("metric:latency_p99_ms:normal", 2, label="latency normal"),
-        X("metric:cpu_utilization:threshold", 2, label="CPU saturation of the same service explains the latency"),
-        X("log:sig:oom", 1.5, label="memory exhaustion of the same service explains the latency"),
-    ), ("trace:slow", "log:sig:timeout"),
+        "Inspect container exit codes and crash logs; restart and check for crash loops.",
+    ),
+    Rule(
+        C.DEPENDENCY_TIMEOUT,
+        (
+            S("trace:slow", 3, label="spans in this service are much slower than baseline"),
+            S("metric:latency_p99_ms:anomalous", 1.5, label="p99 latency anomaly"),
+            S("log:sig:timeout", 2.5, scope="ref", label="callers time out calling this service"),
+            S("trace:origin", 1),
+            X("metric:latency_p99_ms:normal", 2, label="latency normal"),
+            X(
+                "metric:cpu_utilization:threshold",
+                2,
+                label="CPU saturation of the same service explains the latency",
+            ),
+            X("log:sig:oom", 1.5, label="memory exhaustion of the same service explains the latency"),
+        ),
+        ("trace:slow", "log:sig:timeout"),
         "{c} became slow; callers hit deadlines/timeouts.",
-        "Profile {c} (slow downstream, lock contention, resource limits); scale out or restart if degraded."),
-    Rule(C.MEMORY_LEAK, (
-        S("metric:memory_bytes:trend_up", 3, label="steady memory growth"),
-        S("metric:memory_bytes:anomalous", 1.5),
-        S("log:sig:oom", 3, label="out-of-memory errors / OOM kills"),
-        S("metric:restarts:anomalous", 1),
-        X("metric:memory_bytes:normal", 3, label="memory flat"),
-    ), ("metric:memory_bytes:trend_up", "log:sig:oom"),
+        "Profile {c} (slow downstream, lock contention, resource limits); scale out or restart if degraded.",
+    ),
+    Rule(
+        C.MEMORY_LEAK,
+        (
+            S("metric:memory_bytes:trend_up", 3, label="steady memory growth"),
+            S("metric:memory_bytes:anomalous", 1.5),
+            S("log:sig:oom", 3, label="out-of-memory errors / OOM kills"),
+            S("metric:restarts:anomalous", 1),
+            X("metric:memory_bytes:normal", 3, label="memory flat"),
+        ),
+        ("metric:memory_bytes:trend_up", "log:sig:oom"),
         "{c} leaks memory until it hits its limit and is OOM-killed.",
-        "Capture a heap profile; restart as mitigation and roll back the change that introduced the growth."),
-    Rule(C.CPU_SATURATION, (
-        S("metric:cpu_utilization:threshold", 3, label="CPU above saturation threshold"),
-        S("metric:cpu_utilization:anomalous", 1.5),
-        S("log:sig:saturation", 2, label="worker/queue saturation logs"),
-        S("metric:latency_p99_ms:anomalous", 1),
-        X("metric:cpu_utilization:normal", 3, label="CPU normal"),
-    ), ("metric:cpu_utilization:threshold", "metric:cpu_utilization:anomalous"),
+        "Capture a heap profile; restart as mitigation and roll back the change that introduced the growth.",
+    ),
+    Rule(
+        C.CPU_SATURATION,
+        (
+            S("metric:cpu_utilization:threshold", 3, label="CPU above saturation threshold"),
+            S("metric:cpu_utilization:anomalous", 1.5),
+            S("log:sig:saturation", 2, label="worker/queue saturation logs"),
+            S("metric:latency_p99_ms:anomalous", 1),
+            X("metric:cpu_utilization:normal", 3, label="CPU normal"),
+        ),
+        ("metric:cpu_utilization:threshold", "metric:cpu_utilization:anomalous"),
         "{c} is CPU-saturated; requests queue and time out.",
-        "Identify hot paths/traffic source; scale out {c}."),
-    Rule(C.CACHE_FAILURE, (
-        S("log:sig:cache", 3, scope="ref", label="clients log cache connection errors naming this node"),
-        S("metric:cache_errors:anomalous", 2, scope="caller", label="cache error metric on clients"),
-        S("trace:origin", 2.5, label="traces show failures originating at the cache"),
-        S("log:sig:conn_refused", 1, scope="ref"),
-    ), ("log:sig:cache", "metric:cache_errors:anomalous"),
+        "Identify hot paths/traffic source; scale out {c}.",
+    ),
+    Rule(
+        C.CACHE_FAILURE,
+        (
+            S("log:sig:cache", 3, scope="ref", label="clients log cache connection errors naming this node"),
+            S("metric:cache_errors:anomalous", 2, scope="caller", label="cache error metric on clients"),
+            S("trace:origin", 2.5, label="traces show failures originating at the cache"),
+            S("log:sig:conn_refused", 1, scope="ref"),
+        ),
+        ("log:sig:cache", "metric:cache_errors:anomalous"),
         "Cache node {c} is unavailable or erroring; clients fail on cache operations.",
-        "Check cache node health/memory/persistence; restart it and confirm client reconnects."),
-    Rule(C.QUEUE_CONSUMER_LAG, (
-        S("metric:consumer_lag:trend_up", 3, label="consumer lag growing"),
-        S("metric:consumer_lag:anomalous", 2),
-        S("log:sig:queue", 2, label="consumer lag/rebalance logs"),
-        X("metric:consumer_lag:normal", 3, label="consumer lag normal"),
-    ), ("metric:consumer_lag:anomalous", "metric:consumer_lag:trend_up", "log:sig:queue"),
+        "Check cache node health/memory/persistence; restart it and confirm client reconnects.",
+    ),
+    Rule(
+        C.QUEUE_CONSUMER_LAG,
+        (
+            S("metric:consumer_lag:trend_up", 3, label="consumer lag growing"),
+            S("metric:consumer_lag:anomalous", 2),
+            S("log:sig:queue", 2, label="consumer lag/rebalance logs"),
+            X("metric:consumer_lag:normal", 3, label="consumer lag normal"),
+        ),
+        ("metric:consumer_lag:anomalous", "metric:consumer_lag:trend_up", "log:sig:queue"),
         "Consumer {c} cannot keep up with its queue; lag grows and downstream processing is delayed.",
-        "Check consumer throughput and rebalances; restart stuck workers or add consumers."),
-    Rule(C.CONFIG_ERROR, (
-        S("change:config:precedes", 3, label="configuration change shortly before onset"),
-        S("log:sig:config", 3, label="configuration errors in logs"),
-        S("trace:origin", 1.5),
-        S("metric:error_rate:anomalous", 0.5),
-        X("metric:error_rate:normal", 2),
-    ), ("log:sig:config", "change:config:precedes"),
+        "Check consumer throughput and rebalances; restart stuck workers or add consumers.",
+    ),
+    Rule(
+        C.CONFIG_ERROR,
+        (
+            S("change:config:precedes", 3, label="configuration change shortly before onset"),
+            S("log:sig:config", 3, label="configuration errors in logs"),
+            S("trace:origin", 1.5),
+            S("metric:error_rate:anomalous", 0.5),
+            X("metric:error_rate:normal", 2),
+        ),
+        ("log:sig:config", "change:config:precedes"),
         "A configuration change to {c} left it misconfigured.",
-        "Compare the current configuration with the last known good one and revert."),
+        "Compare the current configuration with the last known good one and revert.",
+    ),
     # ---------------------------------------------------------------- security
-    Rule(C.IDS_ALERT, (S("net:ids_alert", 4, scope="host", label="IDS signature alerts"),
-                       S("net:confirmed", 0.5, scope="host"),
-                       X("net:ids_scan_signature", 2.5, scope="host", label="alerts are scan-detection signatures")),
-         ("net:ids_alert",),
-         "Host {c} triggered IDS signatures (confirmed signature match; impact not yet verified).",
-         "Validate exploitability of the targeted service, check for follow-on activity, block the source."),
-    Rule(C.SUSPICIOUS_DNS, (S("net:suspicious_dns", 4, scope="host", label="high-entropy DNS query pattern"),),
-         ("net:suspicious_dns",),
-         "Host {c} shows DNS behaviour consistent with tunnelling/exfiltration (heuristic, unconfirmed).",
-         "Inspect the process issuing the queries on {c}; isolate the host if not explained."),
-    Rule(C.PORT_SCAN, (S("net:port_scan", 4, scope="host", label="many ports/hosts with failed connections"),
-                       S("net:ids_scan_signature", 1.5, scope="host", label="IDS scan signature")), ("net:port_scan",),
-         "Source {c} is scanning the network (heuristic).", "Block the source and review exposed services."),
-    Rule(C.BRUTE_FORCE_AUTH, (S("net:brute_force_auth", 4, scope="host", label="repeated failed logins"),
-                              S("net:auth_success_after_failures", 2, scope="host")), ("net:brute_force_auth",),
-         "Source {c} is attempting credential brute force (heuristic).",
-         "Block the source, enforce lockout/MFA, and reset credentials if any login succeeded."),
-    Rule(C.LATERAL_MOVEMENT, (S("net:lateral_movement", 4, scope="host", label="admin-protocol fan-out"),),
-         ("net:lateral_movement",),
-         "Internal host {c} fans out over admin protocols — possible lateral movement (heuristic).",
-         "Isolate {c} and review authentication logs on the targets."),
+    Rule(
+        C.IDS_ALERT,
+        (
+            S("net:ids_alert", 4, scope="host", label="IDS signature alerts"),
+            S("net:confirmed", 0.5, scope="host"),
+            X("net:ids_scan_signature", 2.5, scope="host", label="alerts are scan-detection signatures"),
+        ),
+        ("net:ids_alert",),
+        "Host {c} triggered IDS signatures (confirmed signature match; impact not yet verified).",
+        "Validate exploitability of the targeted service, check for follow-on activity, block the source.",
+    ),
+    Rule(
+        C.SUSPICIOUS_DNS,
+        (S("net:suspicious_dns", 4, scope="host", label="high-entropy DNS query pattern"),),
+        ("net:suspicious_dns",),
+        "Host {c} shows DNS behaviour consistent with tunnelling/exfiltration (heuristic, unconfirmed).",
+        "Inspect the process issuing the queries on {c}; isolate the host if not explained.",
+    ),
+    Rule(
+        C.PORT_SCAN,
+        (
+            S("net:port_scan", 4, scope="host", label="many ports/hosts with failed connections"),
+            S("net:ids_scan_signature", 1.5, scope="host", label="IDS scan signature"),
+        ),
+        ("net:port_scan",),
+        "Source {c} is scanning the network (heuristic).",
+        "Block the source and review exposed services.",
+    ),
+    Rule(
+        C.BRUTE_FORCE_AUTH,
+        (
+            S("net:brute_force_auth", 4, scope="host", label="repeated failed logins"),
+            S("net:auth_success_after_failures", 2, scope="host"),
+        ),
+        ("net:brute_force_auth",),
+        "Source {c} is attempting credential brute force (heuristic).",
+        "Block the source, enforce lockout/MFA, and reset credentials if any login succeeded.",
+    ),
+    Rule(
+        C.LATERAL_MOVEMENT,
+        (S("net:lateral_movement", 4, scope="host", label="admin-protocol fan-out"),),
+        ("net:lateral_movement",),
+        "Internal host {c} fans out over admin protocols — possible lateral movement (heuristic).",
+        "Isolate {c} and review authentication logs on the targets.",
+    ),
 ]
 
-FAILURE_TAGS = {"trace:origin", "log:error_spike", "metric:error_rate:anomalous", "metric:availability:anomalous"}
+FAILURE_TAGS = {
+    "trace:origin",
+    "log:error_spike",
+    "metric:error_rate:anomalous",
+    "metric:availability:anomalous",
+}
 
 
 @dataclass
 class EvidenceIndex:
     evidence: dict[str, TelemetryEvidence]
-    by_tag_service: dict[tuple[str, str], list[TelemetryEvidence]] = field(default_factory=lambda: defaultdict(list))
-    by_tag_ref: dict[tuple[str, str], list[TelemetryEvidence]] = field(default_factory=lambda: defaultdict(list))
-    by_tag_host: dict[tuple[str, str], list[TelemetryEvidence]] = field(default_factory=lambda: defaultdict(list))
+    by_tag_service: dict[tuple[str, str], list[TelemetryEvidence]] = field(
+        default_factory=lambda: defaultdict(list)
+    )
+    by_tag_ref: dict[tuple[str, str], list[TelemetryEvidence]] = field(
+        default_factory=lambda: defaultdict(list)
+    )
+    by_tag_host: dict[tuple[str, str], list[TelemetryEvidence]] = field(
+        default_factory=lambda: defaultdict(list)
+    )
     by_tag: dict[str, list[TelemetryEvidence]] = field(default_factory=lambda: defaultdict(list))
 
     @classmethod
@@ -223,8 +303,13 @@ class EvidenceIndex:
         return comps
 
 
-ONSET_TAGS = FAILURE_TAGS | {"metric:latency_p99_ms:anomalous", "metric:db_pool_utilization:anomalous",
-                            "metric:memory_bytes:anomalous", "metric:consumer_lag:anomalous", "metric:cpu_utilization:anomalous"}
+ONSET_TAGS = FAILURE_TAGS | {
+    "metric:latency_p99_ms:anomalous",
+    "metric:db_pool_utilization:anomalous",
+    "metric:memory_bytes:anomalous",
+    "metric:consumer_lag:anomalous",
+    "metric:cpu_utilization:anomalous",
+}
 
 
 def service_onsets(idx: EvidenceIndex) -> dict[str, datetime]:
@@ -255,7 +340,9 @@ def _confidence(score: float, signals: int, contra: float) -> ConfidenceLevel:
 
 
 def generate_hypotheses(
-    evidence: dict[str, TelemetryEvidence], graph: ServiceGraph, historical_categories: dict[str, list[str]] | None = None,
+    evidence: dict[str, TelemetryEvidence],
+    graph: ServiceGraph,
+    historical_categories: dict[str, list[str]] | None = None,
     max_hypotheses: int = 8,
 ) -> tuple[list[RootCauseHypothesis], list[HypothesisEvaluation]]:
     idx = EvidenceIndex.build(evidence)
@@ -302,20 +389,26 @@ def generate_hypotheses(
                 upstream = comp in upstream_roots or (comp not in failing and bool(symptoms))
                 if upstream and symptoms:
                     s_score += 1.0
-                    notes.append(f"{comp} is upstream of failing services {', '.join(symptoms[:5])} in the dependency "
-                                 "graph (topological correlation, not proof)")
+                    notes.append(
+                        f"{comp} is upstream of failing services {', '.join(symptoms[:5])} in the dependency "
+                        "graph (topological correlation, not proof)"
+                    )
                 failing_deps = graph.dependencies(comp) & failing
                 if failing_deps and comp in failing:
                     first_dep = min((onsets[d] for d in failing_deps if d in onsets), default=None)
                     if first_dep and comp in onsets and first_dep <= onsets[comp]:
                         s_score *= 0.6
-                        notes.append(f"dependencies {', '.join(sorted(failing_deps)[:4])} failed no later than {comp}; "
-                                     f"{comp} may be a symptom")
+                        notes.append(
+                            f"dependencies {', '.join(sorted(failing_deps)[:4])} failed no later than {comp}; "
+                            f"{comp} may be a symptom"
+                        )
                 if earliest and comp in onsets:
                     precedence = (onsets[comp] - earliest).total_seconds() <= 30
                     if precedence:
                         s_score += 0.5
-                        notes.append("earliest observed failure onset (temporal precedence is correlation only)")
+                        notes.append(
+                            "earliest observed failure onset (temporal precedence is correlation only)"
+                        )
             hist_refs = (historical_categories or {}).get(rule.category.value, [])
             hist_ids = [eid for eid in hist_refs if eid in evidence]
             if hist_ids:
@@ -334,31 +427,55 @@ def generate_hypotheses(
             else:
                 status = HypothesisStatus.WEAK
             hid = f"hyp_{rule.category.value}_{comp}".replace(".", "_")
-            hyps.append(RootCauseHypothesis(
-                hypothesis_id=hid, category=rule.category, component=comp,
-                description=rule.description.format(c=comp),
-                supporting_evidence=sorted(support, key=lambda k: -support[k]),
-                contradicting_evidence=sorted(contra, key=lambda k: -contra[k]),
-                confidence=conf, support_score=score, status=status, missing_evidence=missing[:5],
-                next_action=rule.next_action.format(c=comp), kind=FindingKind.DERIVED_CORRELATION,
-                origin="rules", symptoms=symptoms,
-            ))
-            evals.append(HypothesisEvaluation(
-                hypothesis_id=hid, valid_supporting=list(support), valid_contradicting=list(contra),
-                causal_precedence=precedence, upstream_of_symptoms=upstream, notes=notes,
-            ))
-    order = sorted(range(len(hyps)), key=lambda i: (hyps[i].status != HypothesisStatus.REJECTED,
-                                                    hyps[i].support_score), reverse=True)
+            hyps.append(
+                RootCauseHypothesis(
+                    hypothesis_id=hid,
+                    category=rule.category,
+                    component=comp,
+                    description=rule.description.format(c=comp),
+                    supporting_evidence=sorted(support, key=lambda k: -support[k]),
+                    contradicting_evidence=sorted(contra, key=lambda k: -contra[k]),
+                    confidence=conf,
+                    support_score=score,
+                    status=status,
+                    missing_evidence=missing[:5],
+                    next_action=rule.next_action.format(c=comp),
+                    kind=FindingKind.DERIVED_CORRELATION,
+                    origin="rules",
+                    symptoms=symptoms,
+                )
+            )
+            evals.append(
+                HypothesisEvaluation(
+                    hypothesis_id=hid,
+                    valid_supporting=list(support),
+                    valid_contradicting=list(contra),
+                    causal_precedence=precedence,
+                    upstream_of_symptoms=upstream,
+                    notes=notes,
+                )
+            )
+    order = sorted(
+        range(len(hyps)),
+        key=lambda i: (hyps[i].status != HypothesisStatus.REJECTED, hyps[i].support_score),
+        reverse=True,
+    )
     hyps = [hyps[i] for i in order][:max_hypotheses]
     keep = {h.hypothesis_id for h in hyps}
     evals = [e for e in evals if e.hypothesis_id in keep]
     return hyps, evals
 
 
-def validate_references(hyp: RootCauseHypothesis, evidence: dict[str, TelemetryEvidence]) -> HypothesisEvaluation:
+def validate_references(
+    hyp: RootCauseHypothesis, evidence: dict[str, TelemetryEvidence]
+) -> HypothesisEvaluation:
     """Drop any evidence id that does not exist in the investigation (guards against fabricated LLM refs)."""
     sup = [e for e in hyp.supporting_evidence if e in evidence]
     con = [e for e in hyp.contradicting_evidence if e in evidence]
     dropped = [e for e in hyp.supporting_evidence + hyp.contradicting_evidence if e not in evidence]
-    return HypothesisEvaluation(hypothesis_id=hyp.hypothesis_id, valid_supporting=sup, valid_contradicting=con,
-                                dropped_references=dropped)
+    return HypothesisEvaluation(
+        hypothesis_id=hyp.hypothesis_id,
+        valid_supporting=sup,
+        valid_contradicting=con,
+        dropped_references=dropped,
+    )

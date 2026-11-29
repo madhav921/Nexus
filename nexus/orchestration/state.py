@@ -65,7 +65,7 @@ class InvestigationRuntime:
     post_action: PostActionFn | None = None
     auto_approve: bool = False  # benchmarks only — never set from the API
     deadline: float = field(default_factory=lambda: time.monotonic() + 300)
-    clock: Callable[[], datetime] = field(default_factory=lambda: (lambda: datetime.now(UTC)))
+    clock: Callable[[], datetime] = field(default_factory=lambda: lambda: datetime.now(UTC))
 
     def time_left(self) -> float:
         return self.deadline - time.monotonic()

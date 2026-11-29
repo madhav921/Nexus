@@ -42,14 +42,24 @@ def _run(coro_factory: Any) -> Any:
     return _loop.run_until_complete(coro_factory(_services))
 
 
-@app.task(name="nexus.run_investigation", bind=True, max_retries=2, autoretry_for=(ConnectionError, OSError),
-          retry_backoff=True)
+@app.task(
+    name="nexus.run_investigation",
+    bind=True,
+    max_retries=2,
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+)
 def run_investigation(self: Any, investigation_id: str) -> str:
     return str(_run(lambda s: s.investigations.run(investigation_id)))
 
 
-@app.task(name="nexus.resume_investigation", bind=True, max_retries=2, autoretry_for=(ConnectionError, OSError),
-          retry_backoff=True)
+@app.task(
+    name="nexus.resume_investigation",
+    bind=True,
+    max_retries=2,
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+)
 def resume_investigation(self: Any, investigation_id: str, decisions: dict[str, str] | None) -> str:
     value = {"decisions": decisions} if decisions is not None else None
     return str(_run(lambda s: s.investigations.run(investigation_id, resume_value=value, resume=True)))

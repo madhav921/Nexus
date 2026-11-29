@@ -69,7 +69,9 @@ class TelemetryWriter(Protocol):
 class TelemetryGateway:
     """Groups the read stores the investigation uses. Each signal may come from a different backend."""
 
-    def __init__(self, logs: LogStore, metrics: MetricStore, traces: TraceStore, changes: ChangeStore) -> None:
+    def __init__(
+        self, logs: LogStore, metrics: MetricStore, traces: TraceStore, changes: ChangeStore
+    ) -> None:
         self.logs = logs
         self.metrics = metrics
         self.traces = traces

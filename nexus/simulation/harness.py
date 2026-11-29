@@ -33,16 +33,26 @@ async def write_result(store: TelemetryWriter, tenant_id: str, result: IngestRes
     return result.counts
 
 
-async def prepare(spec: ScenarioSpec, store: TelemetryWriter, tenant_id: str, incident_id: str,
-                  start: datetime | None = None) -> PreparedScenario:
+async def prepare(
+    spec: ScenarioSpec,
+    store: TelemetryWriter,
+    tenant_id: str,
+    incident_id: str,
+    start: datetime | None = None,
+) -> PreparedScenario:
     sim = Simulator(spec, start=start)
     counts = await write_result(store, tenant_id, sim.generate())
     alert = sim.onset + ALERT_DELAY
     incident = IncidentContext(
-        incident_id=incident_id, tenant_id=tenant_id,
-        title=_alert_title(spec), description="Alert fired by monitoring; root cause unknown.",
-        reported_at=alert, window_start=alert - LOOKBACK, window_end=sim.end,
-        domain_hint=Domain.SECURITY if spec.domain == "security" else None)
+        incident_id=incident_id,
+        tenant_id=tenant_id,
+        title=_alert_title(spec),
+        description="Alert fired by monitoring; root cause unknown.",
+        reported_at=alert,
+        window_start=alert - LOOKBACK,
+        window_end=sim.end,
+        domain_hint=Domain.SECURITY if spec.domain == "security" else None,
+    )
     return PreparedScenario(spec, sim, incident, counts)
 
 
@@ -53,8 +63,12 @@ def _alert_title(spec: ScenarioSpec) -> str:
     return "Elevated error rate / latency on customer-facing services"
 
 
-def simulation_hooks(prepared: PreparedScenario, store: TelemetryWriter, tenant_id: str,
-                     settle: timedelta = timedelta(minutes=10)) -> tuple[SimulationExecutor, Any, Any]:
+def simulation_hooks(
+    prepared: PreparedScenario,
+    store: TelemetryWriter,
+    tenant_id: str,
+    settle: timedelta = timedelta(minutes=10),
+) -> tuple[SimulationExecutor, Any, Any]:
     executor = SimulationExecutor({"": prepared.sim})
 
     async def post_action(actions: list[RemediationAction], at: datetime) -> tuple[datetime, datetime]:

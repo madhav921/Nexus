@@ -9,7 +9,12 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from nexus.domain.investigation import RemediationPlan, RootCauseHypothesis, SimilarIncident, VerificationResult
+from nexus.domain.investigation import (
+    RemediationPlan,
+    RootCauseHypothesis,
+    SimilarIncident,
+    VerificationResult,
+)
 from nexus.domain.ports import LogQuery, TelemetryGateway
 from nexus.domain.telemetry import CanonicalEvent, ChangeEvent, EventType, MetricPoint, Severity, Span
 from nexus.intelligence.log_patterns import LogPatternAnalyzer, burst_onset, compare_windows, dedupe
@@ -257,9 +262,21 @@ class ToolDeps:
     known_services: set[str] = field(default_factory=set)
 
 
-DEFAULT_METRICS = ["error_rate", "latency_p99_ms", "request_rate", "availability", "cpu_utilization", "memory_bytes",
-                   "restarts", "db_pool_utilization", "db_connection_wait_ms", "db_connections_active", "consumer_lag",
-                   "cache_errors", "queue_depth"]
+DEFAULT_METRICS = [
+    "error_rate",
+    "latency_p99_ms",
+    "request_rate",
+    "availability",
+    "cpu_utilization",
+    "memory_bytes",
+    "restarts",
+    "db_pool_utilization",
+    "db_connection_wait_ms",
+    "db_connections_active",
+    "consumer_lag",
+    "cache_errors",
+    "queue_depth",
+]
 
 
 def _deps(ctx: ToolContext) -> ToolDeps:
@@ -270,35 +287,72 @@ def _deps(ctx: ToolContext) -> ToolDeps:
 
 # ----------------------------------------------------------------------------- handlers
 async def search_logs(ctx: ToolContext, a: SearchLogsIn) -> SearchLogsOut:
-    q = LogQuery(tenant_id=ctx.tenant_id, start=a.start, end=a.end, services=a.services, min_severity=a.min_severity,
-                 text=a.text, trace_id=a.trace_id, limit=a.limit + 1)
+    q = LogQuery(
+        tenant_id=ctx.tenant_id,
+        start=a.start,
+        end=a.end,
+        services=a.services,
+        min_severity=a.min_severity,
+        text=a.text,
+        trace_id=a.trace_id,
+        limit=a.limit + 1,
+    )
     events = await _deps(ctx).gateway.logs.search_logs(q)
     return SearchLogsOut(events=events[: a.limit], truncated=len(events) > a.limit)
 
 
 async def get_log_patterns(ctx: ToolContext, a: LogPatternsIn) -> LogPatternsOut:
     gw = _deps(ctx).gateway
-    base = await gw.logs.search_logs(LogQuery(tenant_id=ctx.tenant_id, start=a.baseline_start, end=a.baseline_end,
-                                              services=a.services, min_severity=a.min_severity, limit=20000))
-    inc = await gw.logs.search_logs(LogQuery(tenant_id=ctx.tenant_id, start=a.start, end=a.end, services=a.services,
-                                             min_severity=a.min_severity, limit=20000))
+    base = await gw.logs.search_logs(
+        LogQuery(
+            tenant_id=ctx.tenant_id,
+            start=a.baseline_start,
+            end=a.baseline_end,
+            services=a.services,
+            min_severity=a.min_severity,
+            limit=20000,
+        )
+    )
+    inc = await gw.logs.search_logs(
+        LogQuery(
+            tenant_id=ctx.tenant_id,
+            start=a.start,
+            end=a.end,
+            services=a.services,
+            min_severity=a.min_severity,
+            limit=20000,
+        )
+    )
     base, inc = dedupe(base), dedupe(inc)
     analyzer = LogPatternAnalyzer()
     analyzer.mine(base + inc)
-    deltas = compare_windows(analyzer.stats(base), analyzer.stats(inc), (a.baseline_end - a.baseline_start).total_seconds(),
-                             (a.end - a.start).total_seconds())
+    deltas = compare_windows(
+        analyzer.stats(base),
+        analyzer.stats(inc),
+        (a.baseline_end - a.baseline_start).total_seconds(),
+        (a.end - a.start).total_seconds(),
+    )
     known = _deps(ctx).known_services
     by_id = {e.event_id: e for e in inc}
     out = []
     for d in deltas[: a.top]:
         sample_msgs = " ".join(by_id[i].message for i in d.stats.sample_event_ids if i in by_id)
-        out.append(PatternOut(
-            template_id=d.stats.template_id, template=d.stats.template[:500], incident_count=d.incident_count,
-            baseline_count=d.baseline_count, rate_ratio=round(d.rate_ratio, 2), novel=d.novel,
-            max_severity=d.stats.max_severity, services=dict(d.stats.services.most_common(10)),
-            tags=sorted(tags_for(d.stats.template + " " + sample_msgs)),
-            dependency=referenced_dependency(sample_msgs, known) if known else None, first_seen=burst_onset(d.stats),
-            sample_event_ids=d.stats.sample_event_ids))
+        out.append(
+            PatternOut(
+                template_id=d.stats.template_id,
+                template=d.stats.template[:500],
+                incident_count=d.incident_count,
+                baseline_count=d.baseline_count,
+                rate_ratio=round(d.rate_ratio, 2),
+                novel=d.novel,
+                max_severity=d.stats.max_severity,
+                services=dict(d.stats.services.most_common(10)),
+                tags=sorted(tags_for(d.stats.template + " " + sample_msgs)),
+                dependency=referenced_dependency(sample_msgs, known) if known else None,
+                first_seen=burst_onset(d.stats),
+                sample_event_ids=d.stats.sample_event_ids,
+            )
+        )
     return LogPatternsOut(patterns=out, incident_events=len(inc), baseline_events=len(base))
 
 
@@ -324,18 +378,37 @@ async def get_metric_anomalies(ctx: ToolContext, a: MetricAnomaliesIn) -> Metric
                 continue
             anomaly = analyze_metric(name, svc, base, inc)
             if anomaly:
-                checks.append(MetricCheck(name=name, service=svc, anomalous=True, baseline_mean=anomaly.baseline_mean,
-                                          incident_mean=anomaly.incident_mean, incident_max=anomaly.incident_max,
-                                          robust_z=anomaly.robust_z, onset=anomaly.onset,
-                                          trend_slope_per_min=anomaly.trend_slope_per_min, trend_r2=anomaly.trend_r2,
-                                          threshold_breach=anomaly.threshold_breach, direction=anomaly.direction,
-                                          score=anomaly.score, points=anomaly.points))
+                checks.append(
+                    MetricCheck(
+                        name=name,
+                        service=svc,
+                        anomalous=True,
+                        baseline_mean=anomaly.baseline_mean,
+                        incident_mean=anomaly.incident_mean,
+                        incident_max=anomaly.incident_max,
+                        robust_z=anomaly.robust_z,
+                        onset=anomaly.onset,
+                        trend_slope_per_min=anomaly.trend_slope_per_min,
+                        trend_r2=anomaly.trend_r2,
+                        threshold_breach=anomaly.threshold_breach,
+                        direction=anomaly.direction,
+                        score=anomaly.score,
+                        points=anomaly.points,
+                    )
+                )
             else:
                 vals = [p.value for p in inc]
-                checks.append(MetricCheck(name=name, service=svc, anomalous=False,
-                                          baseline_mean=round(sum(p.value for p in base) / len(base), 4) if base else None,
-                                          incident_mean=round(sum(vals) / len(vals), 4), incident_max=max(vals),
-                                          points=len(inc)))
+                checks.append(
+                    MetricCheck(
+                        name=name,
+                        service=svc,
+                        anomalous=False,
+                        baseline_mean=round(sum(p.value for p in base) / len(base), 4) if base else None,
+                        incident_mean=round(sum(vals) / len(vals), 4),
+                        incident_max=max(vals),
+                        points=len(inc),
+                    )
+                )
     return MetricAnomaliesOut(checks=checks)
 
 
@@ -344,9 +417,12 @@ async def get_trace(ctx: ToolContext, a: GetTraceIn) -> GetTraceOut:
     if not spans:
         raise ToolError("get_trace", f"trace {a.trace_id} not found", code="not_found")
     s = summarize_trace(spans)
-    return GetTraceOut(spans=spans, call_path=s.call_path,
-                       deepest_failure_service=s.deepest_failure.service if s.deepest_failure else None,
-                       earliest_failure_service=s.earliest_failure.service if s.earliest_failure else None)
+    return GetTraceOut(
+        spans=spans,
+        call_path=s.call_path,
+        deepest_failure_service=s.deepest_failure.service if s.deepest_failure else None,
+        earliest_failure_service=s.earliest_failure.service if s.earliest_failure else None,
+    )
 
 
 async def analyze_traces(ctx: ToolContext, a: TraceAnalysisIn) -> TraceAnalysisOut:
@@ -361,7 +437,8 @@ async def analyze_traces(ctx: ToolContext, a: TraceAnalysisIn) -> TraceAnalysisO
     analysis = analyze_spans(spans, base)
     latency = analyze_spans(sample, base)
     return TraceAnalysisOut(
-        traces_analyzed=analysis.traces_analyzed, failed_traces=analysis.failed_traces,
+        traces_analyzed=analysis.traces_analyzed,
+        failed_traces=analysis.failed_traces,
         origin_failures=dict(analysis.origin_failures),
         origin_messages={k: dict(v.most_common(3)) for k, v in analysis.origin_messages.items()},
         slow_services=latency.slow_services,
@@ -376,41 +453,77 @@ async def get_service_topology(ctx: ToolContext, a: TopologyIn) -> TopologyOut:
     spans = await deps.gateway.traces.find_spans(ctx.tenant_id, a.start, a.end, limit=5000)
     observed = analyze_spans(spans).edges
     graph = ServiceGraph(deps.static_topology)
-    for (caller, callee) in observed:
+    for caller, callee in observed:
         graph.add(caller, callee)
-    return TopologyOut(edges=sorted({(c, d) for c, ds in graph.down.items() for d in ds}),
-                       observed_edges=[(c, d, n) for (c, d), n in observed.most_common()])
+    return TopologyOut(
+        edges=sorted({(c, d) for c, ds in graph.down.items() for d in ds}),
+        observed_edges=[(c, d, n) for (c, d), n in observed.most_common()],
+    )
 
 
 async def get_deployment_history(ctx: ToolContext, a: DeploymentHistoryIn) -> DeploymentHistoryOut:
-    return DeploymentHistoryOut(changes=await _deps(ctx).gateway.changes.get_changes(ctx.tenant_id, a.start, a.end, a.service))
+    return DeploymentHistoryOut(
+        changes=await _deps(ctx).gateway.changes.get_changes(ctx.tenant_id, a.start, a.end, a.service)
+    )
 
 
 async def search_historical_incidents(ctx: ToolContext, a: HistoricalSearchIn) -> HistoricalSearchOut:
     kb = _deps(ctx).knowledge
-    return HistoricalSearchOut(incidents=await kb.search_incidents(ctx.tenant_id, a.query, a.k, a.services) if kb else [])
+    return HistoricalSearchOut(
+        incidents=await kb.search_incidents(ctx.tenant_id, a.query, a.k, a.services) if kb else []
+    )
 
 
 async def search_runbooks(ctx: ToolContext, a: RunbookSearchIn) -> RunbookSearchOut:
     kb = _deps(ctx).knowledge
-    return RunbookSearchOut(chunks=await kb.search_runbooks(ctx.tenant_id, a.query, a.k, a.services,
-                                                            include_admin=ctx.role == "admin") if kb else [])
+    return RunbookSearchOut(
+        chunks=await kb.search_runbooks(
+            ctx.tenant_id, a.query, a.k, a.services, include_admin=ctx.role == "admin"
+        )
+        if kb
+        else []
+    )
 
 
 async def _network(ctx: ToolContext, a: NetworkQueryIn, sources: list[str]) -> NetworkQueryOut:
-    q = LogQuery(tenant_id=ctx.tenant_id, start=a.start, end=a.end, sources=sources, ips=a.ips, limit=a.limit,
-                 event_types=[EventType.NETWORK_CONNECTION, EventType.DNS, EventType.HTTP_REQUEST, EventType.TLS,
-                              EventType.IDS_ALERT, EventType.NOTICE, EventType.AUTH])
+    q = LogQuery(
+        tenant_id=ctx.tenant_id,
+        start=a.start,
+        end=a.end,
+        sources=sources,
+        ips=a.ips,
+        limit=a.limit,
+        event_types=[
+            EventType.NETWORK_CONNECTION,
+            EventType.DNS,
+            EventType.HTTP_REQUEST,
+            EventType.TLS,
+            EventType.IDS_ALERT,
+            EventType.NOTICE,
+            EventType.AUTH,
+        ],
+    )
     events = await _deps(ctx).gateway.logs.search_logs(q)
     findings = analyze_network(events)
     return NetworkQueryOut(
         events_scanned=len(events),
-        findings=[NetworkFindingOut(kind=f.kind, confirmed=f.confirmed, summary=f.summary, src=f.src, dst=f.dst,
-                                    score=f.score, event_ids=f.event_ids, data=dict(f.data),
-                                    first_seen=f.first_seen if isinstance(f.first_seen, datetime) else None)
-                  for f in findings],
+        findings=[
+            NetworkFindingOut(
+                kind=f.kind,
+                confirmed=f.confirmed,
+                summary=f.summary,
+                src=f.src,
+                dst=f.dst,
+                score=f.score,
+                event_ids=f.event_ids,
+                data=dict(f.data),
+                first_seen=f.first_seen if isinstance(f.first_seen, datetime) else None,
+            )
+            for f in findings
+        ],
         cross_sensor_flows=len(correlate_by_community_id(events)),
-        sample_events=[e for e in events if e.event_type in (EventType.IDS_ALERT, EventType.NOTICE)][:20])
+        sample_events=[e for e in events if e.event_type in (EventType.IDS_ALERT, EventType.NOTICE)][:20],
+    )
 
 
 async def query_zeek_events(ctx: ToolContext, a: NetworkQueryIn) -> NetworkQueryOut:
@@ -445,35 +558,119 @@ async def verify_recovery(ctx: ToolContext, a: VerifyRecoveryIn) -> Verification
 def build_registry(audit: Any) -> ToolRegistry:
     reg = ToolRegistry(audit)
     for spec in [
-        ToolSpec("search_logs", "Search normalised logs in a time window (filters: services, severity, text, trace).",
-                 SearchLogsIn, SearchLogsOut, search_logs),
-        ToolSpec("get_log_patterns", "Mine Drain3 templates and compare incident vs baseline frequency; flags novel patterns.",
-                 LogPatternsIn, LogPatternsOut, get_log_patterns, timeout_s=40),
-        ToolSpec("query_metrics", "Fetch a metric series for a service.", QueryMetricsIn, QueryMetricsOut, query_metrics),
-        ToolSpec("get_metric_anomalies", "Baseline-vs-incident anomaly checks for service metrics (deterministic).",
-                 MetricAnomaliesIn, MetricAnomaliesOut, get_metric_anomalies, timeout_s=40),
-        ToolSpec("get_trace", "Retrieve a distributed trace with its call path and failure origin.", GetTraceIn,
-                 GetTraceOut, get_trace),
-        ToolSpec("analyze_traces", "Aggregate failed/slow spans, failure origins and propagation paths in a window.",
-                 TraceAnalysisIn, TraceAnalysisOut, analyze_traces, timeout_s=40),
-        ToolSpec("get_service_topology", "Service dependency graph from declared topology and observed spans.",
-                 TopologyIn, TopologyOut, get_service_topology),
-        ToolSpec("get_deployment_history", "Deployment/config/feature-flag changes in a window.", DeploymentHistoryIn,
-                 DeploymentHistoryOut, get_deployment_history),
-        ToolSpec("search_historical_incidents", "Hybrid search over past incidents and postmortems.", HistoricalSearchIn,
-                 HistoricalSearchOut, search_historical_incidents),
-        ToolSpec("search_runbooks", "Hybrid search over runbooks with source attribution.", RunbookSearchIn,
-                 RunbookSearchOut, search_runbooks),
-        ToolSpec("query_zeek_events", "Analyse Zeek conn/dns/http/ssl/notice events in a window.", NetworkQueryIn,
-                 NetworkQueryOut, query_zeek_events, timeout_s=40),
-        ToolSpec("query_suricata_alerts", "Analyse Suricata eve.json alerts and flows in a window.", NetworkQueryIn,
-                 NetworkQueryOut, query_suricata_alerts, timeout_s=40),
-        ToolSpec("create_incident", "Create an incident record.", CreateIncidentIn, CreateIncidentOut, create_incident,
-                 min_role="user", read_only=False),
-        ToolSpec("generate_remediation_plan", "Produce an allowlisted remediation plan for a hypothesis (no execution).",
-                 RemediationPlanIn, RemediationPlan, generate_remediation_plan),
-        ToolSpec("verify_recovery", "Compare before/after telemetry to verify recovery.", VerifyRecoveryIn,
-                 VerificationResult, verify_recovery, timeout_s=40),
+        ToolSpec(
+            "search_logs",
+            "Search normalised logs in a time window (filters: services, severity, text, trace).",
+            SearchLogsIn,
+            SearchLogsOut,
+            search_logs,
+        ),
+        ToolSpec(
+            "get_log_patterns",
+            "Mine Drain3 templates and compare incident vs baseline frequency; flags novel patterns.",
+            LogPatternsIn,
+            LogPatternsOut,
+            get_log_patterns,
+            timeout_s=40,
+        ),
+        ToolSpec(
+            "query_metrics",
+            "Fetch a metric series for a service.",
+            QueryMetricsIn,
+            QueryMetricsOut,
+            query_metrics,
+        ),
+        ToolSpec(
+            "get_metric_anomalies",
+            "Baseline-vs-incident anomaly checks for service metrics (deterministic).",
+            MetricAnomaliesIn,
+            MetricAnomaliesOut,
+            get_metric_anomalies,
+            timeout_s=40,
+        ),
+        ToolSpec(
+            "get_trace",
+            "Retrieve a distributed trace with its call path and failure origin.",
+            GetTraceIn,
+            GetTraceOut,
+            get_trace,
+        ),
+        ToolSpec(
+            "analyze_traces",
+            "Aggregate failed/slow spans, failure origins and propagation paths in a window.",
+            TraceAnalysisIn,
+            TraceAnalysisOut,
+            analyze_traces,
+            timeout_s=40,
+        ),
+        ToolSpec(
+            "get_service_topology",
+            "Service dependency graph from declared topology and observed spans.",
+            TopologyIn,
+            TopologyOut,
+            get_service_topology,
+        ),
+        ToolSpec(
+            "get_deployment_history",
+            "Deployment/config/feature-flag changes in a window.",
+            DeploymentHistoryIn,
+            DeploymentHistoryOut,
+            get_deployment_history,
+        ),
+        ToolSpec(
+            "search_historical_incidents",
+            "Hybrid search over past incidents and postmortems.",
+            HistoricalSearchIn,
+            HistoricalSearchOut,
+            search_historical_incidents,
+        ),
+        ToolSpec(
+            "search_runbooks",
+            "Hybrid search over runbooks with source attribution.",
+            RunbookSearchIn,
+            RunbookSearchOut,
+            search_runbooks,
+        ),
+        ToolSpec(
+            "query_zeek_events",
+            "Analyse Zeek conn/dns/http/ssl/notice events in a window.",
+            NetworkQueryIn,
+            NetworkQueryOut,
+            query_zeek_events,
+            timeout_s=40,
+        ),
+        ToolSpec(
+            "query_suricata_alerts",
+            "Analyse Suricata eve.json alerts and flows in a window.",
+            NetworkQueryIn,
+            NetworkQueryOut,
+            query_suricata_alerts,
+            timeout_s=40,
+        ),
+        ToolSpec(
+            "create_incident",
+            "Create an incident record.",
+            CreateIncidentIn,
+            CreateIncidentOut,
+            create_incident,
+            min_role="user",
+            read_only=False,
+        ),
+        ToolSpec(
+            "generate_remediation_plan",
+            "Produce an allowlisted remediation plan for a hypothesis (no execution).",
+            RemediationPlanIn,
+            RemediationPlan,
+            generate_remediation_plan,
+        ),
+        ToolSpec(
+            "verify_recovery",
+            "Compare before/after telemetry to verify recovery.",
+            VerifyRecoveryIn,
+            VerificationResult,
+            verify_recovery,
+            timeout_s=40,
+        ),
     ]:
         reg.register(spec)
     return reg

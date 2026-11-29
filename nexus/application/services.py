@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from sqlalchemy import select
@@ -30,15 +30,25 @@ class KnowledgeService:
     def __init__(self, c: Container) -> None:
         self.c = c
 
-    async def add_document(self, p: Principal, title: str, text: str, doc_type: str, source: str,
-                           services: list[str], tags: list[str], visibility: str) -> tuple[str, bool]:
+    async def add_document(
+        self,
+        p: Principal,
+        title: str,
+        text: str,
+        doc_type: str,
+        source: str,
+        services: list[str],
+        tags: list[str],
+        visibility: str,
+    ) -> tuple[str, bool]:
         if p.role == "viewer":
             raise ForbiddenError("viewers cannot add knowledge")
         if visibility == "admin" and not p.is_admin:
             raise ForbiddenError("only admins can add admin-only documents")
         try:
-            return await self.c.knowledge.add_document(p.tenant_id, title, text, doc_type, source, services, tags,
-                                                       p.user_id, visibility)
+            return await self.c.knowledge.add_document(
+                p.tenant_id, title, text, doc_type, source, services, tags, p.user_id, visibility
+            )
         except ValueError as exc:
             raise ValidationFailed(str(exc)) from exc
 
@@ -51,9 +61,17 @@ class KnowledgeService:
         return await self.c.knowledge.import_incidents(p.tenant_id, items)
 
     async def search(self, p: Principal, query: str, k: int) -> dict[str, Any]:
-        return {"incidents": [i.model_dump() for i in await self.c.knowledge.search_incidents(p.tenant_id, query, k)],
-                "runbooks": [c.model_dump() for c in await self.c.knowledge.search_runbooks(
-                    p.tenant_id, query, k, include_admin=p.is_admin)]}
+        return {
+            "incidents": [
+                i.model_dump() for i in await self.c.knowledge.search_incidents(p.tenant_id, query, k)
+            ],
+            "runbooks": [
+                c.model_dump()
+                for c in await self.c.knowledge.search_runbooks(
+                    p.tenant_id, query, k, include_admin=p.is_admin
+                )
+            ],
+        }
 
     async def seed(self, p: Principal) -> dict[str, int]:
         return await seed_knowledge(self.c.knowledge, p.tenant_id)
@@ -63,7 +81,9 @@ class IngestService:
     def __init__(self, c: Container) -> None:
         self.c = c
 
-    async def ingest_lines(self, p: Principal, source: str, lines: list[str], options: dict[str, Any]) -> dict[str, int]:
+    async def ingest_lines(
+        self, p: Principal, source: str, lines: list[str], options: dict[str, Any]
+    ) -> dict[str, int]:
         if p.role == "viewer":
             raise ForbiddenError("viewers cannot ingest data")
         try:
@@ -80,8 +100,12 @@ class IngestService:
         await self.c.store.write_changes(tenant_id, result.changes)
         if result.quarantined:
             async with self.c.db.session() as s:
-                s.add_all(QuarantineRecord(tenant_id=tenant_id, source=q.source, reason=q.reason[:1000], raw=q.raw,
-                                           line=q.line) for q in result.quarantined[:1000])
+                s.add_all(
+                    QuarantineRecord(
+                        tenant_id=tenant_id, source=q.source, reason=q.reason[:1000], raw=q.raw, line=q.line
+                    )
+                    for q in result.quarantined[:1000]
+                )
         return result.counts
 
 
@@ -89,22 +113,39 @@ class IntegrationService:
     def __init__(self, c: Container) -> None:
         self.c = c
 
-    def list(self) -> list[dict[str, Any]]:
+    def list_integrations(self) -> list[dict[str, Any]]:
         s = self.c.settings
         off = disabled_sources()
-        sources = [{"name": n, "kind": "ingestion", "description": cls.description, "enabled": n not in off}
-                   for n, cls in available_sources().items()]
+        sources = [
+            {"name": n, "kind": "ingestion", "description": cls.description, "enabled": n not in off}
+            for n, cls in available_sources().items()
+        ]
         sources += [{"name": n, "kind": "ingestion", "enabled": False} for n in off]
         backends = [
-            {"name": "opensearch", "kind": "logs", "enabled": bool(s.opensearch_url), "url": s.opensearch_url},
-            {"name": "prometheus", "kind": "metrics", "enabled": bool(s.prometheus_url), "url": s.prometheus_url},
+            {
+                "name": "opensearch",
+                "kind": "logs",
+                "enabled": bool(s.opensearch_url),
+                "url": s.opensearch_url,
+            },
+            {
+                "name": "prometheus",
+                "kind": "metrics",
+                "enabled": bool(s.prometheus_url),
+                "url": s.prometheus_url,
+            },
             {"name": "tempo", "kind": "traces", "enabled": bool(s.tempo_url), "url": s.tempo_url},
             {"name": "loki", "kind": "logs", "enabled": bool(s.loki_url), "url": s.loki_url},
             {"name": "kafka", "kind": "stream", "enabled": bool(s.kafka_bootstrap)},
             {"name": "github", "kind": "changes", "enabled": bool(s.github_token)},
             {"name": "langfuse", "kind": "observability", "enabled": bool(s.langfuse_host)},
-            {"name": "llm", "kind": "model", "enabled": not s.deterministic_mode,
-             "model": s.investigation_model or "deterministic", "embedding": s.embedding_model},
+            {
+                "name": "llm",
+                "kind": "model",
+                "enabled": not s.deterministic_mode,
+                "model": s.investigation_model or "deterministic",
+                "embedding": s.embedding_model,
+            },
         ]
         return [{**b, "telemetry_backend": s.telemetry_backend.value} for b in backends] + sources
 
@@ -123,8 +164,13 @@ class IntegrationService:
                 out.append({"name": "redis", "status": "ok"})
             except Exception as exc:
                 out.append({"name": "redis", "status": "error", "detail": type(exc).__name__})
-        probes = {"opensearch": (s.opensearch_url, "/_cluster/health"), "prometheus": (s.prometheus_url, "/-/ready"),
-                  "tempo": (s.tempo_url, "/ready"), "loki": (s.loki_url, "/ready"), "langfuse": (s.langfuse_host, "/api/public/health")}
+        probes = {
+            "opensearch": (s.opensearch_url, "/_cluster/health"),
+            "prometheus": (s.prometheus_url, "/-/ready"),
+            "tempo": (s.tempo_url, "/ready"),
+            "loki": (s.loki_url, "/ready"),
+            "langfuse": (s.langfuse_host, "/api/public/health"),
+        }
         async with httpx.AsyncClient(timeout=3) as client:
             for name, (url, path) in probes.items():
                 if not url:
@@ -132,13 +178,22 @@ class IntegrationService:
                     continue
                 try:
                     r = await client.get(url.rstrip("/") + path)
-                    out.append({"name": name, "status": "ok" if r.status_code < 400 else "degraded", "http": r.status_code})
+                    out.append(
+                        {
+                            "name": name,
+                            "status": "ok" if r.status_code < 400 else "degraded",
+                            "http": r.status_code,
+                        }
+                    )
                 except httpx.HTTPError as exc:
                     out.append({"name": name, "status": "unreachable", "detail": type(exc).__name__})
         out.append({"name": "telemetry_backend", "status": "ok", "detail": s.telemetry_backend.value})
-        if s.telemetry_backend == TelemetryBackend.LIVE and not any(x["status"] == "ok" for x in out
-                                                                   if x["name"] in ("opensearch", "prometheus", "tempo")):
-            out.append({"name": "live_telemetry", "status": "degraded", "detail": "no live backend reachable"})
+        if s.telemetry_backend == TelemetryBackend.LIVE and not any(
+            x["status"] == "ok" for x in out if x["name"] in ("opensearch", "prometheus", "tempo")
+        ):
+            out.append(
+                {"name": "live_telemetry", "status": "degraded", "detail": "no live backend reachable"}
+            )
         return out
 
     async def test(self, name: str) -> dict[str, Any]:
@@ -169,12 +224,18 @@ class EvaluationService:
             run.status = "running"
             cfg = dict(run.config)
         try:
-            report = await run_benchmark(self.c.settings, tiers=tuple(cfg.get("tiers") or ("standard", "hard", "control")),
-                                         approaches=tuple(cfg.get("approaches") or ("direct_log", "rag", "nexus")),
-                                         limit=cfg.get("limit"))
+            report = await run_benchmark(
+                self.c.settings,
+                tiers=tuple(cfg.get("tiers") or ("standard", "hard", "control")),
+                approaches=tuple(cfg.get("approaches") or ("direct_log", "rag", "nexus")),
+                limit=cfg.get("limit"),
+            )
             write_report(report, cfg.get("out_dir", "reports"))
-            status, results, err = "completed", {k: v for k, v in report.items() if k != "cases"} | {
-                "cases": report["cases"][:500]}, None
+            status, results, err = (
+                "completed",
+                {k: v for k, v in report.items() if k != "cases"} | {"cases": report["cases"][:500]},
+                None,
+            )
         except Exception as exc:
             log.exception("evaluation failed")
             status, results, err = "failed", None, f"{type(exc).__name__}: {exc}"
@@ -186,16 +247,31 @@ class EvaluationService:
 
     async def get(self, p: Principal, evaluation_id: str) -> EvaluationRun:
         async with self.c.db.session() as s:
-            run = (await s.execute(select(EvaluationRun).where(EvaluationRun.id == evaluation_id,
-                                                               EvaluationRun.tenant_id == p.tenant_id))).scalar_one_or_none()
+            run = (
+                await s.execute(
+                    select(EvaluationRun).where(
+                        EvaluationRun.id == evaluation_id, EvaluationRun.tenant_id == p.tenant_id
+                    )
+                )
+            ).scalar_one_or_none()
         if run is None:
             raise NotFoundError("evaluation not found")
         return run
 
-    async def list(self, p: Principal) -> list[EvaluationRun]:
+    async def list_runs(self, p: Principal) -> list[EvaluationRun]:
         async with self.c.db.session() as s:
-            rows = (await s.execute(select(EvaluationRun).where(EvaluationRun.tenant_id == p.tenant_id)
-                                    .order_by(EvaluationRun.created_at.desc()).limit(50))).scalars().all()
+            rows = (
+                (
+                    await s.execute(
+                        select(EvaluationRun)
+                        .where(EvaluationRun.tenant_id == p.tenant_id)
+                        .order_by(EvaluationRun.created_at.desc())
+                        .limit(50)
+                    )
+                )
+                .scalars()
+                .all()
+            )
         return list(rows)
 
 
@@ -214,10 +290,21 @@ class Services:
 
     async def recover_stale(self) -> int:
         """Recovery after restart: re-queue investigations left 'running' by a dead process (resume from checkpoint)."""
-        cutoff = datetime.now(UTC) - timedelta(seconds=self.container.settings.investigation_deadline_seconds + 60)
+        cutoff = datetime.now(UTC) - timedelta(
+            seconds=self.container.settings.investigation_deadline_seconds + 60
+        )
         async with self.container.db.session() as s:
-            rows = (await s.execute(select(Investigation).where(Investigation.status.in_(["running", "queued"]),
-                                                                Investigation.created_at < cutoff))).scalars().all()
+            rows = (
+                (
+                    await s.execute(
+                        select(Investigation).where(
+                            Investigation.status.in_(["running", "queued"]), Investigation.created_at < cutoff
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
             stale = [(r.id, r.status) for r in rows if r.attempts < 3]
             for r in rows:
                 if r.attempts >= 3:
@@ -230,11 +317,22 @@ class Services:
         return len(stale)
 
 
-async def build_services(settings: Settings, worker: bool = False, container: Container | None = None) -> Services:
+async def build_services(
+    settings: Settings, worker: bool = False, container: Container | None = None
+) -> Services:
     c = container or await build_container(settings)
     incidents = IncidentService(c)
-    bundle = Services(c, AuthService(c.db, settings, c.audit), incidents, InvestigationService(c, incidents),
-                      RemediationService(c, incidents), KnowledgeService(c), IngestService(c), IntegrationService(c),
-                      EvaluationService(c), runner=None)  # type: ignore[arg-type]
+    bundle = Services(
+        c,
+        AuthService(c.db, settings, c.audit),
+        incidents,
+        InvestigationService(c, incidents),
+        RemediationService(c, incidents),
+        KnowledgeService(c),
+        IngestService(c),
+        IntegrationService(c),
+        EvaluationService(c),
+        runner=cast(TaskRunner, None),
+    )
     bundle.runner = build_runner(settings, bundle)
     return bundle

@@ -24,8 +24,9 @@ def get_services(request: Request) -> Services:
 ServicesDep = Annotated[Services, Depends(get_services)]
 
 
-def current_principal(services: ServicesDep,
-                      creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> Principal:
+def current_principal(
+    services: ServicesDep, creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
+) -> Principal:
     if creds is None or creds.scheme.lower() != "bearer":
         raise AuthError("missing bearer token")
     try:

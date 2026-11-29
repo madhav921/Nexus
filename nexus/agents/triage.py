@@ -40,8 +40,11 @@ def _severity(anoms: MetricAnomaliesOut, net: list[NetworkQueryOut]) -> tuple[In
     down = {c.service for c in anoms.checks if c.anomalous and c.name == "availability"}
     entry_err = max((v for s, v in err.items() if s in ENTRY_SERVICES), default=0.0)
     findings = [f for n in net for f in n.findings]
-    if entry_err > 0.2 or (down and entry_err > 0.05) or any(
-            f.kind == "brute_force_auth" and f.data.get("successes_after") for f in findings):
+    if (
+        entry_err > 0.2
+        or (down and entry_err > 0.05)
+        or any(f.kind == "brute_force_auth" and f.data.get("successes_after") for f in findings)
+    ):
         why.append("user-facing error rate > 20% or confirmed account compromise indicator")
         return IncidentSeverity.SEV1, why
     if entry_err > 0.05 or down or any(f.confirmed for f in findings) or len(err) >= 3:
@@ -61,9 +64,18 @@ async def triage_agent(state: InvestigationState, rt: InvestigationRuntime) -> d
     assert isinstance(topo, TopologyOut)
     known = sorted({s for e in topo.edges for s in e} | set(ctx.services_hint))
     rt.tool_ctx.deps.known_services = set(known)
-    anoms = await rt.tool("get_metric_anomalies", {
-        "start": start, "end": end, "baseline_start": b_start, "baseline_end": b_end, "services": known[:50] or None,
-        "metrics": ["error_rate", "availability", "latency_p99_ms"]}, "triage")
+    anoms = await rt.tool(
+        "get_metric_anomalies",
+        {
+            "start": start,
+            "end": end,
+            "baseline_start": b_start,
+            "baseline_end": b_end,
+            "services": known[:50] or None,
+            "metrics": ["error_rate", "availability", "latency_p99_ms"],
+        },
+        "triage",
+    )
     assert isinstance(anoms, MetricAnomaliesOut)
     net: list[NetworkQueryOut] = []
     for tool in ("query_zeek_events", "query_suricata_alerts"):
@@ -79,8 +91,18 @@ async def triage_agent(state: InvestigationState, rt: InvestigationRuntime) -> d
     if not anoms.checks:
         # No metrics exported for this system: fall back to log error-rate change to size the incident.
         rationale.append("no metrics available for the window; severity estimated from logs")
-        pats = await rt.tool("get_log_patterns", {"start": start, "end": end, "baseline_start": b_start,
-                                                  "baseline_end": b_end, "min_severity": 40, "top": 10}, "triage")
+        pats = await rt.tool(
+            "get_log_patterns",
+            {
+                "start": start,
+                "end": end,
+                "baseline_start": b_start,
+                "baseline_end": b_end,
+                "min_severity": 40,
+                "top": 10,
+            },
+            "triage",
+        )
         assert isinstance(pats, LogPatternsOut)
         spiking = [p for p in pats.patterns if p.incident_count >= 5 and (p.novel or p.rate_ratio >= 3)]
         log_spike = bool(spiking)
@@ -101,12 +123,25 @@ async def triage_agent(state: InvestigationState, rt: InvestigationRuntime) -> d
     llm = rt.models.client("classification")
     if llm is not None and rt.models.tracker.total_tokens < rt.settings.llm_token_budget:
         try:
-            msgs = [ChatMessage(role="system", content=SYSTEM_GUARD + " Classify the incident category."),
-                    ChatMessage(role="user", content=f"Title: {rt.redactor.text(ctx.title)}\n"
-                                + wrap_untrusted("triage-signals", rt.redactor.obj({
-                                    "description": ctx.description[:2000], "anomalies": [
-                                        c.model_dump(mode="json") for c in anoms.checks if c.anomalous][:30],
-                                    "network": [f.summary for f in findings][:10]})))]
+            msgs = [
+                ChatMessage(role="system", content=SYSTEM_GUARD + " Classify the incident category."),
+                ChatMessage(
+                    role="user",
+                    content=f"Title: {rt.redactor.text(ctx.title)}\n"
+                    + wrap_untrusted(
+                        "triage-signals",
+                        rt.redactor.obj(
+                            {
+                                "description": ctx.description[:2000],
+                                "anomalies": [c.model_dump(mode="json") for c in anoms.checks if c.anomalous][
+                                    :30
+                                ],
+                                "network": [f.summary for f in findings][:10],
+                            }
+                        ),
+                    ),
+                ),
+            ]
             out = await llm.structured(msgs, LlmTriage)
             rationale.append(f"LLM classification (unverified): {out.category.value} — {out.rationale[:300]}")
             if category == IncidentCategory.UNKNOWN:
@@ -118,13 +153,29 @@ async def triage_agent(state: InvestigationState, rt: InvestigationRuntime) -> d
         agents.append("network")
     if domain == Domain.SECURITY:
         agents = ["network", "logs", "changes", "metrics"]
-    plan = InvestigationPlan(category_guess=category, domain=domain, severity=severity, affected_services=affected,
-                             affected_hosts=sorted({f.src for f in findings if f.src})[:20], window_start=start,
-                             window_end=end, baseline_start=b_start, baseline_end=b_end, agents=agents,
-                             rationale=rationale)
-    await rt.progress("triage", f"{domain.value} incident, {severity.value}; agents: {', '.join(agents)}",
-                      {"affected": affected})
-    return {"plan": plan.model_dump(mode="json"), "known_services": known, "topology": {
-        c: sorted(d for (a, d) in topo.edges if a == c) for c in {a for a, _ in topo.edges}},
-        "scope_services": affected or known, "iteration": state.get("iteration", 0),
-        "agent_reports": [{"agent": "triage", "iteration": 0, "status": "ok", "notes": rationale}]}
+    plan = InvestigationPlan(
+        category_guess=category,
+        domain=domain,
+        severity=severity,
+        affected_services=affected,
+        affected_hosts=sorted({f.src for f in findings if f.src})[:20],
+        window_start=start,
+        window_end=end,
+        baseline_start=b_start,
+        baseline_end=b_end,
+        agents=agents,
+        rationale=rationale,
+    )
+    await rt.progress(
+        "triage",
+        f"{domain.value} incident, {severity.value}; agents: {', '.join(agents)}",
+        {"affected": affected},
+    )
+    return {
+        "plan": plan.model_dump(mode="json"),
+        "known_services": known,
+        "topology": {c: sorted(d for (a, d) in topo.edges if a == c) for c in {a for a, _ in topo.edges}},
+        "scope_services": affected or known,
+        "iteration": state.get("iteration", 0),
+        "agent_reports": [{"agent": "triage", "iteration": 0, "status": "ok", "notes": rationale}],
+    }

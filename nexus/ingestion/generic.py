@@ -12,7 +12,13 @@ from collections.abc import Iterable
 from typing import Any
 
 from nexus.domain.telemetry import CanonicalEvent, EventType, QuarantinedRecord, Severity
-from nexus.ingestion.base import IngestionSource, IngestResult, detect_severity, extract_error_code, parse_timestamp
+from nexus.ingestion.base import (
+    IngestionSource,
+    IngestResult,
+    detect_severity,
+    extract_error_code,
+    parse_timestamp,
+)
 
 _TS_KEYS = ("timestamp", "@timestamp", "time", "ts", "date", "datetime", "asctime", "created")
 _MSG_KEYS = ("message", "msg", "log", "event", "body", "text")
@@ -56,13 +62,19 @@ class GenericLogSource(IngestionSource):
                 try:
                     obj = json.loads(line)
                 except json.JSONDecodeError as exc:
-                    result.quarantined.append(QuarantinedRecord(source=source_name, reason=f"invalid json: {exc}",
-                                                                raw=line[:2000], line=lineno))
+                    result.quarantined.append(
+                        QuarantinedRecord(
+                            source=source_name, reason=f"invalid json: {exc}", raw=line[:2000], line=lineno
+                        )
+                    )
                     continue
                 event = self._from_json(obj, source_name, lineno)
                 if event is None:
-                    result.quarantined.append(QuarantinedRecord(source=source_name, reason="no parseable timestamp",
-                                                                raw=line[:2000], line=lineno))
+                    result.quarantined.append(
+                        QuarantinedRecord(
+                            source=source_name, reason="no parseable timestamp", raw=line[:2000], line=lineno
+                        )
+                    )
                     continue
             else:
                 ts = parse_timestamp(line)
@@ -71,17 +83,27 @@ class GenericLogSource(IngestionSource):
                         # continuation line (e.g. a stack trace) — attach to previous event
                         prev = result.events[-1]
                         prev.message = (prev.message + "\n" + line)[:8000]
-                        if prev.event_type == EventType.LOG and ("Traceback" in prev.message or "Exception" in line):
+                        if prev.event_type == EventType.LOG and (
+                            "Traceback" in prev.message or "Exception" in line
+                        ):
                             prev.event_type = EventType.EXCEPTION
                         continue
-                    result.quarantined.append(QuarantinedRecord(source=source_name, reason="no parseable timestamp",
-                                                                raw=line[:2000], line=lineno))
+                    result.quarantined.append(
+                        QuarantinedRecord(
+                            source=source_name, reason="no parseable timestamp", raw=line[:2000], line=lineno
+                        )
+                    )
                     continue
                 sev = detect_severity(line)
                 event = CanonicalEvent(
-                    timestamp=ts, source=source_name, severity=sev, message=strip_prefix(line)[:8000],
+                    timestamp=ts,
+                    source=source_name,
+                    severity=sev,
+                    message=strip_prefix(line)[:8000],
                     error_code=extract_error_code(line) if sev and sev >= Severity.WARNING else None,
-                    event_type=EventType.EXCEPTION if "Exception" in line or "Traceback" in line else EventType.LOG,
+                    event_type=EventType.EXCEPTION
+                    if "Exception" in line or "Traceback" in line
+                    else EventType.LOG,
                     raw_ref=f"{source_name}:{lineno}",
                 )
             if service and not event.service:
@@ -106,25 +128,35 @@ class GenericLogSource(IngestionSource):
         exc = obj.get("exception") or obj.get("exc_info") or obj.get("stack_trace") or obj.get("error")
         if isinstance(exc, str) and exc:
             message = f"{message}\n{exc}"[:8000]
-        known = set(_TS_KEYS + _MSG_KEYS + _SEV_KEYS + _SVC_KEYS + _TRACE_KEYS + _SPAN_KEYS + _REQ_KEYS + _HOST_KEYS)
+        known = set(
+            _TS_KEYS + _MSG_KEYS + _SEV_KEYS + _SVC_KEYS + _TRACE_KEYS + _SPAN_KEYS + _REQ_KEYS + _HOST_KEYS
+        )
         attrs = {k: v for k, v in obj.items() if k not in known and isinstance(v, str | int | float | bool)}
         status = obj.get("status") or obj.get("status_code") or obj.get("http.status_code")
         return CanonicalEvent(
-            timestamp=ts, source=source, severity=sev, message=message,
-            service=_str(_get(obj, _SVC_KEYS)), host=_str(_get(obj, _HOST_KEYS)),
-            trace_id=_str(_get(obj, _TRACE_KEYS)), span_id=_str(_get(obj, _SPAN_KEYS)),
+            timestamp=ts,
+            source=source,
+            severity=sev,
+            message=message,
+            service=_str(_get(obj, _SVC_KEYS)),
+            host=_str(_get(obj, _HOST_KEYS)),
+            trace_id=_str(_get(obj, _TRACE_KEYS)),
+            span_id=_str(_get(obj, _SPAN_KEYS)),
             request_id=_str(_get(obj, _REQ_KEYS)),
-            error_code=_str(obj.get("error_code")) or (str(status) if isinstance(status, int) and status >= 500 else None)
+            error_code=_str(obj.get("error_code"))
+            or (str(status) if isinstance(status, int) and status >= 500 else None)
             or (extract_error_code(message) if sev and sev >= Severity.ERROR else None),
             event_type=EventType.EXCEPTION if exc else (EventType.HTTP_REQUEST if status else EventType.LOG),
-            attributes=attrs, raw_ref=f"{source}:{lineno}",
+            attributes=attrs,
+            raw_ref=f"{source}:{lineno}",
         )
 
 
 _PREFIX = re.compile(
     r"^\s*(?:\[)?\d{2,4}[-/]\d{2}[-/]\d{2,4}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?(?:\])?\s*"
     r"(?:-\s*)?(?:\[?(?:TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|ERR|SEVERE|CRIT(?:ICAL)?|FATAL)\]?\s*[:-]?\s*)?",
-    re.I)
+    re.I,
+)
 
 
 def strip_prefix(line: str) -> str:

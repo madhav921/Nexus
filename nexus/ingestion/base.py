@@ -35,8 +35,13 @@ class IngestResult:
 
     @property
     def counts(self) -> dict[str, int]:
-        return {"events": len(self.events), "metrics": len(self.metrics), "spans": len(self.spans),
-                "changes": len(self.changes), "quarantined": len(self.quarantined)}
+        return {
+            "events": len(self.events),
+            "metrics": len(self.metrics),
+            "spans": len(self.spans),
+            "changes": len(self.changes),
+            "quarantined": len(self.quarantined),
+        }
 
 
 class IngestionSource(ABC):
@@ -57,7 +62,10 @@ class IngestionSource(ABC):
 _TS_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?"), "iso"),
     (re.compile(r"\d{2}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}"), "%y/%m/%d %H:%M:%S"),  # Spark
-    (re.compile(r"\d{2}/[A-Z][a-z]{2}/\d{4}:\d{2}:\d{2}:\d{2} [+-]\d{4}"), "%d/%b/%Y:%H:%M:%S %z"),  # nginx/apache
+    (
+        re.compile(r"\d{2}/[A-Z][a-z]{2}/\d{4}:\d{2}:\d{2}:\d{2} [+-]\d{4}"),
+        "%d/%b/%Y:%H:%M:%S %z",
+    ),  # nginx/apache
     (re.compile(r"[A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2}"), "syslog"),
 ]
 

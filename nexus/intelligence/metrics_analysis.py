@@ -18,9 +18,20 @@ DEFAULT_THRESHOLDS: dict[str, float] = {
 }
 
 HIGHER_IS_WORSE = {
-    "cpu_utilization", "memory_bytes", "memory_utilization", "error_rate", "latency_p99_ms", "latency_p50_ms",
-    "db_connections_active", "db_pool_utilization", "db_connection_wait_ms", "queue_depth", "consumer_lag",
-    "restarts", "cache_errors", "gc_pause_ms",
+    "cpu_utilization",
+    "memory_bytes",
+    "memory_utilization",
+    "error_rate",
+    "latency_p99_ms",
+    "latency_p50_ms",
+    "db_connections_active",
+    "db_pool_utilization",
+    "db_connection_wait_ms",
+    "queue_depth",
+    "consumer_lag",
+    "restarts",
+    "cache_errors",
+    "gc_pause_ms",
 }
 LOWER_IS_WORSE = {"availability", "request_rate", "worker_healthy", "cache_hit_ratio"}
 
@@ -71,7 +82,9 @@ def linear_trend(points: list[MetricPoint]) -> tuple[float, float]:
     return float(slope), float(r2)
 
 
-def detect_onset(points: list[MetricPoint], limit: float, direction: str, persistence: int = 3) -> datetime | None:
+def detect_onset(
+    points: list[MetricPoint], limit: float, direction: str, persistence: int = 3
+) -> datetime | None:
     """First timestamp after which ``persistence`` consecutive points breach ``limit``."""
     run = 0
     for i, p in enumerate(points):
@@ -83,18 +96,19 @@ def detect_onset(points: list[MetricPoint], limit: float, direction: str, persis
 
 
 def analyze_metric(
-    name: str, service: str | None, baseline: list[MetricPoint], incident: list[MetricPoint],
-    z_threshold: float = 4.0, thresholds: dict[str, float] | None = None,
+    name: str,
+    service: str | None,
+    baseline: list[MetricPoint],
+    incident: list[MetricPoint],
+    z_threshold: float = 4.0,
+    thresholds: dict[str, float] | None = None,
 ) -> MetricAnomaly | None:
     """Return an anomaly if the incident window deviates materially from baseline, else None."""
     if len(incident) < 3:
         return None
     thresholds = thresholds or DEFAULT_THRESHOLDS
     inc = np.array([p.value for p in incident])
-    if len(baseline) >= 3:
-        base = np.array([p.value for p in baseline])
-    else:
-        base = inc[: max(3, len(inc) // 4)]
+    base = np.array([p.value for p in baseline]) if len(baseline) >= 3 else inc[: max(3, len(inc) // 4)]
     b_med, b_mad = _robust(base)
     b_mean, b_std = float(base.mean()), float(base.std())
     scale = max(b_mad, b_std, abs(b_mean) * 0.02, 1e-9)
@@ -107,15 +121,27 @@ def analyze_metric(
         breach = extreme >= thresholds[name]
     elif name == "availability":
         breach = extreme < thresholds.get("availability_min", 0.99)
-    material = (robust_z >= z_threshold and direction == "up") or (robust_z <= -z_threshold and direction == "down")
+    material = (robust_z >= z_threshold and direction == "up") or (
+        robust_z <= -z_threshold and direction == "down"
+    )
     if not (material or breach):
         return None
     limit = b_med + (z_threshold / 2) * scale if direction == "up" else b_med - (z_threshold / 2) * scale
     slope, r2 = linear_trend(incident)
     return MetricAnomaly(
-        name=name, service=service, baseline_mean=round(b_mean, 4), baseline_std=round(b_std, 4),
-        incident_mean=round(float(inc.mean()), 4), incident_max=round(float(inc.max()), 4),
-        incident_min=round(float(inc.min()), 4), robust_z=round(float(robust_z), 2), ratio=round(ratio, 3),
-        onset=detect_onset(incident, limit, direction), trend_slope_per_min=round(slope, 4), trend_r2=round(r2, 3),
-        threshold_breach=breach, direction=direction, points=len(incident),
+        name=name,
+        service=service,
+        baseline_mean=round(b_mean, 4),
+        baseline_std=round(b_std, 4),
+        incident_mean=round(float(inc.mean()), 4),
+        incident_max=round(float(inc.max()), 4),
+        incident_min=round(float(inc.min()), 4),
+        robust_z=round(float(robust_z), 2),
+        ratio=round(ratio, 3),
+        onset=detect_onset(incident, limit, direction),
+        trend_slope_per_min=round(slope, 4),
+        trend_r2=round(r2, 3),
+        threshold_breach=breach,
+        direction=direction,
+        points=len(incident),
     )

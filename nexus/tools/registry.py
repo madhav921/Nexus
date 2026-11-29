@@ -30,18 +30,40 @@ class ToolError(Exception):
 
 
 class AuditSink(Protocol):
-    async def record(self, tenant_id: str | None, actor: str, action: str, resource: str | None, outcome: str,
-                     details: dict[str, Any]) -> None: ...
+    async def record(
+        self,
+        tenant_id: str | None,
+        actor: str,
+        action: str,
+        resource: str | None,
+        outcome: str,
+        details: dict[str, Any],
+    ) -> None: ...
 
 
 class MemoryAudit:
     def __init__(self) -> None:
         self.entries: list[dict[str, Any]] = []
 
-    async def record(self, tenant_id: str | None, actor: str, action: str, resource: str | None, outcome: str,
-                     details: dict[str, Any]) -> None:
-        self.entries.append({"tenant_id": tenant_id, "actor": actor, "action": action, "resource": resource,
-                             "outcome": outcome, "details": details})
+    async def record(
+        self,
+        tenant_id: str | None,
+        actor: str,
+        action: str,
+        resource: str | None,
+        outcome: str,
+        details: dict[str, Any],
+    ) -> None:
+        self.entries.append(
+            {
+                "tenant_id": tenant_id,
+                "actor": actor,
+                "action": action,
+                "resource": resource,
+                "outcome": outcome,
+                "details": details,
+            }
+        )
 
 
 @dataclass
@@ -92,8 +114,15 @@ class ToolRegistry:
         self.tools[spec.name] = spec
 
     def definitions(self) -> list[dict[str, Any]]:
-        return [{"name": t.name, "description": t.description, "parameters": t.input_model.model_json_schema(),
-                 "read_only": t.read_only} for t in self.tools.values()]
+        return [
+            {
+                "name": t.name,
+                "description": t.description,
+                "parameters": t.input_model.model_json_schema(),
+                "read_only": t.read_only,
+            }
+            for t in self.tools.values()
+        ]
 
     async def call(self, name: str, args: dict[str, Any] | BaseModel, ctx: ToolContext) -> BaseModel:
         spec = self.tools.get(name)
@@ -103,11 +132,23 @@ class ToolRegistry:
         outcome, err = "success", None
         span_cm = tracer.start_as_current_span(f"tool {name}")
         span = span_cm.__enter__()
-        set_attrs(span, {"nexus.tool": name, "nexus.tenant": ctx.tenant_id, "nexus.investigation": ctx.investigation_id,
-                         "nexus.read_only": spec.read_only})
+        set_attrs(
+            span,
+            {
+                "nexus.tool": name,
+                "nexus.tenant": ctx.tenant_id,
+                "nexus.investigation": ctx.investigation_id,
+                "nexus.read_only": spec.read_only,
+            },
+        )
         try:
-            payload = args if isinstance(args, spec.input_model) else spec.input_model.model_validate(
-                args.model_dump() if isinstance(args, BaseModel) else args)
+            payload = (
+                args
+                if isinstance(args, spec.input_model)
+                else spec.input_model.model_validate(
+                    args.model_dump() if isinstance(args, BaseModel) else args
+                )
+            )
             if ROLE_RANK.get(ctx.role, -1) < ROLE_RANK[spec.min_role]:
                 raise ToolError(name, f"role '{ctx.role}' may not call this tool", code="forbidden")
             ctx.budget.consume(name)
@@ -129,9 +170,18 @@ class ToolRegistry:
         finally:
             set_attrs(span, {"nexus.outcome": outcome, "nexus.error": err})
             span_cm.__exit__(None, None, None)
-            await self.audit.record(ctx.tenant_id, ctx.actor, f"tool:{name}", ctx.investigation_id, outcome, {
-                "duration_ms": round((time.perf_counter() - t0) * 1000, 1), "error": err,
-                "args": _summarize_args(args)})
+            await self.audit.record(
+                ctx.tenant_id,
+                ctx.actor,
+                f"tool:{name}",
+                ctx.investigation_id,
+                outcome,
+                {
+                    "duration_ms": round((time.perf_counter() - t0) * 1000, 1),
+                    "error": err,
+                    "args": _summarize_args(args),
+                },
+            )
 
 
 def _summarize_args(args: Any) -> dict[str, Any]:

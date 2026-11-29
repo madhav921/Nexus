@@ -20,7 +20,9 @@ class TraceSummary:
     root_service: str | None
     services: list[str]
     failed_spans: list[Span]
-    deepest_failure: Span | None  # failing span with no failing children = where the error originated in this call tree
+    deepest_failure: (
+        Span | None
+    )  # failing span with no failing children = where the error originated in this call tree
     earliest_failure: Span | None
     call_path: list[str]
     duration_ms: float
@@ -86,7 +88,9 @@ def service_edges(spans: list[Span]) -> list[tuple[str, str, bool]]:
     return out
 
 
-def analyze_spans(spans: list[Span], baseline_spans: list[Span] | None = None, slow_factor: float = 3.0) -> TraceAnalysis:
+def analyze_spans(
+    spans: list[Span], baseline_spans: list[Span] | None = None, slow_factor: float = 3.0
+) -> TraceAnalysis:
     result = TraceAnalysis()
     by_trace: dict[str, list[Span]] = defaultdict(list)
     for s in spans:
@@ -102,7 +106,9 @@ def analyze_spans(spans: list[Span], baseline_spans: list[Span] | None = None, s
             result.failed_traces += 1
             svc = summary.deepest_failure.service
             result.origin_failures[svc] += 1
-            result.origin_messages[svc][(summary.deepest_failure.status_message or summary.deepest_failure.name)[:160]] += 1
+            result.origin_messages[svc][
+                (summary.deepest_failure.status_message or summary.deepest_failure.name)[:160]
+            ] += 1
             if len(result.sample_traces[svc]) < 5:
                 result.sample_traces[svc].append(trace_id)
             if summary.call_path:
@@ -119,6 +125,9 @@ def analyze_spans(spans: list[Span], baseline_spans: list[Span] | None = None, s
         b = base.get(svc)
         b95 = float(np.percentile(b, 95)) if b else None
         if b95 and p95 > slow_factor * b95 and p95 - b95 > 50:
-            result.slow_services[svc] = {"p95_ms": round(p95, 1), "baseline_p95_ms": round(b95, 1),
-                                         "ratio": round(p95 / b95, 2)}
+            result.slow_services[svc] = {
+                "p95_ms": round(p95, 1),
+                "baseline_p95_ms": round(b95, 1),
+                "ratio": round(p95 / b95, 2),
+            }
     return result

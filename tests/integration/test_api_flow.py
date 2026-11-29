@@ -1,0 +1,160 @@
+"""End-to-end API flow on SQLite: demo incident -> investigation -> approval interrupt -> approve -> verified."""
+
+from __future__ import annotations
+
+from tests.conftest import auth, register_and_login, wait_for
+
+
+async def test_full_incident_lifecycle(client, services):
+    h = await register_and_login(client, "admin@acme.io")
+    r = await client.post("/api/v1/knowledge/seed", headers=auth(h))
+    assert r.status_code == 200 and r.json()["runbooks"] > 0
+
+    r = await client.post(
+        "/api/v1/incidents/demo", json={"scenario": "database_connection_exhaustion"}, headers=auth(h)
+    )
+    assert r.status_code == 201, r.text
+    incident = r.json()
+    inc = await wait_for(
+        client, f"/api/v1/incidents/{incident['id']}", h, {"awaiting_approval", "investigated"}
+    )
+    assert inc["status"] == "awaiting_approval"
+
+    report = (await client.get(f"/api/v1/incidents/{incident['id']}/report", headers=auth(h))).json()
+    top = report["top_hypothesis"]
+    assert top["category"] == "db_connection_exhaustion" and top["component"] == "product-catalog"
+
+    # every evidence reference in every hypothesis must exist in the persisted evidence
+    ev = (await client.get(f"/api/v1/incidents/{incident['id']}/evidence?limit=200", headers=auth(h))).json()
+    ids = {e["evidence_id"] for e in ev["items"]}
+    for hyp in report["hypotheses"]:
+        assert set(hyp["supporting_evidence"]) <= ids
+        assert set(hyp["contradicting_evidence"]) <= ids
+
+    timeline = (await client.get(f"/api/v1/incidents/{incident['id']}/timeline", headers=auth(h))).json()
+    assert timeline["timeline"]
+
+    actions = report["remediation"]["actions"]
+    assert actions and all(a["approval_status"] == "pending" for a in actions)
+    r = await client.post(
+        f"/api/v1/remediations/{actions[0]['action_id']}/approve", json={"reason": "go"}, headers=auth(h)
+    )
+    assert r.status_code == 200, r.text
+    for a in actions[1:]:
+        r = await client.post(f"/api/v1/remediations/{a['action_id']}/reject", json={}, headers=auth(h))
+        assert r.status_code == 200
+
+    inc = await wait_for(client, f"/api/v1/incidents/{incident['id']}", h, {"resolved", "unresolved"})
+    assert inc["status"] == "resolved"
+    report = (await client.get(f"/api/v1/incidents/{incident['id']}/report", headers=auth(h))).json()
+    assert report["verification"]["outcome"] == "recovered"
+    assert report["top_hypothesis"]["status"] == "verified"
+    act = (await client.get(f"/api/v1/remediations/{actions[0]['action_id']}", headers=auth(h))).json()
+    assert act["execution_status"] == "succeeded"
+
+
+async def test_investigation_idempotency_and_events(client, services):
+    h = await register_and_login(client, "ops@acme.io")
+    r = await client.post(
+        "/api/v1/incidents/demo", json={"scenario": "service_crash", "investigate": False}, headers=auth(h)
+    )
+    inc_id = r.json()["id"]
+    body = {"incident_id": inc_id, "idempotency_key": "alert-123"}
+    a = await client.post("/api/v1/investigations", json=body, headers=auth(h))
+    b = await client.post("/api/v1/investigations", json=body, headers=auth(h))
+    assert a.status_code == b.status_code == 202
+    assert a.json()["id"] == b.json()["id"]
+    inv = await wait_for(
+        client, f"/api/v1/investigations/{a.json()['id']}", h, {"awaiting_approval", "completed", "failed"}
+    )
+    assert inv["status"] == "awaiting_approval"
+    assert inv["tool_calls"] > 5
+    events = services.investigations
+    from nexus.application.auth_service import Principal
+
+    me = (await client.get("/api/v1/auth/me", headers=auth(h))).json()
+    evs = await events.events(Principal(me["user_id"], me["tenant_id"], me["role"]), inv["id"])
+    stages = {e.stage for e in evs}
+    assert {"triage", "logs", "metrics", "traces", "root_cause", "report"} <= stages
+
+
+async def test_list_incidents_pagination_and_filter(client):
+    h = await register_and_login(client, "list@acme.io")
+    for _ in range(3):
+        await client.post(
+            "/api/v1/incidents",
+            headers=auth(h),
+            json={
+                "title": "Checkout errors",
+                "window_start": "2026-11-01T10:00:00Z",
+                "window_end": "2026-11-01T11:00:00Z",
+                "investigate": False,
+            },
+        )
+    r = await client.get("/api/v1/incidents?limit=2&offset=0", headers=auth(h))
+    body = r.json()
+    assert body["total"] == 3 and len(body["items"]) == 2
+    r = await client.get("/api/v1/incidents?status=resolved", headers=auth(h))
+    assert r.json()["total"] == 0
+
+
+async def test_integrations_and_tools(client):
+    h = await register_and_login(client, "int@acme.io")
+    r = await client.get("/api/v1/integrations", headers=auth(h))
+    names = {i["name"] for i in r.json()}
+    assert {"zeek", "suricata", "loghub", "opentelemetry", "prometheus"} <= names
+    health = (await client.get("/api/v1/integrations/health", headers=auth(h))).json()
+    assert any(x["name"] == "database" and x["status"] == "ok" for x in health)
+    tools = (await client.get("/api/v1/tools", headers=auth(h))).json()
+    assert len(tools) >= 14 and all("parameters" in t for t in tools)
+
+
+async def test_otlp_and_upload_ingestion(client):
+    h = await register_and_login(client, "ing@acme.io")
+    payload = {
+        "resourceLogs": [
+            {
+                "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "api"}}]},
+                "scopeLogs": [
+                    {
+                        "logRecords": [
+                            {
+                                "timeUnixNano": "1767225600000000000",
+                                "severityNumber": 17,
+                                "body": {"stringValue": "boom"},
+                            }
+                        ]
+                    }
+                ],
+            }
+        ]
+    }
+    r = await client.post("/api/v1/ingest/otlp/logs", json=payload, headers=auth(h))
+    assert r.status_code == 200 and r.json()["events"] == 1
+    files = {
+        "file": (
+            "app.log",
+            b"2026-11-01T10:00:00Z ERROR db timeout\n2026-11-01T10:00:01Z INFO ok\n",
+            "text/plain",
+        )
+    }
+    r = await client.post(
+        "/api/v1/ingest/upload", files=files, data={"source": "generic", "service": "api"}, headers=auth(h)
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["events"] == 2
+
+
+async def test_evaluation_run_via_api(client):
+    h = await register_and_login(client, "eval@acme.io")
+    r = await client.post(
+        "/api/v1/evaluations/run",
+        json={"tiers": ["standard"], "approaches": ["nexus"], "limit": 2},
+        headers=auth(h),
+    )
+    assert r.status_code == 202
+    run = await wait_for(
+        client, f"/api/v1/evaluations/{r.json()['id']}", h, {"completed", "failed"}, timeout=120
+    )
+    assert run["status"] == "completed", run["error"]
+    assert run["results"]["summary"]["nexus"]["scenarios"] == 2

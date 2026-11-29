@@ -22,8 +22,9 @@ from nexus.ingestion.base import IngestionSource, IngestResult, parse_timestamp
 _PROTO = {"tcp": 6, "udp": 17, "sctp": 132, "icmp": 1}
 
 
-def community_id(src_ip: str, dst_ip: str, src_port: int | None, dst_port: int | None, proto: str | int,
-                 seed: int = 0) -> str | None:
+def community_id(
+    src_ip: str, dst_ip: str, src_port: int | None, dst_port: int | None, proto: str | int, seed: int = 0
+) -> str | None:
     """Community ID v1 for TCP/UDP/SCTP flows. Returns None when inputs are incomplete."""
     proto_num = _PROTO.get(str(proto).lower()) if isinstance(proto, str) else int(proto)
     if proto_num not in (6, 17, 132) or src_port is None or dst_port is None:
@@ -36,7 +37,13 @@ def community_id(src_ip: str, dst_ip: str, src_port: int | None, dst_port: int |
     sport, dport = int(src_port), int(dst_port)
     if (sip, sport) > (dip, dport):
         sip, dip, sport, dport = dip, sip, dport, sport
-    data = struct.pack("!H", seed) + sip + dip + struct.pack("!BB", proto_num, 0) + struct.pack("!HH", sport, dport)
+    data = (
+        struct.pack("!H", seed)
+        + sip
+        + dip
+        + struct.pack("!BB", proto_num, 0)
+        + struct.pack("!HH", sport, dport)
+    )
     return "1:" + base64.b64encode(hashlib.sha1(data, usedforsecurity=False).digest()).decode()
 
 
@@ -72,12 +79,17 @@ class ZeekSource(IngestionSource):
                 if line.startswith("{"):
                     rec = json.loads(line)
                 elif fields:
-                    rec = {k: (None if v in ("-", "(empty)") else v) for k, v in zip(fields, line.split(sep), strict=False)}
+                    rec = {
+                        k: (None if v in ("-", "(empty)") else v)
+                        for k, v in zip(fields, line.split(sep), strict=False)
+                    }
                 else:
                     raise ValueError("TSV record without #fields header")
                 event = self.to_event(rec, log_type or str(rec.get("_path") or "conn"), lineno)
             except (ValueError, KeyError, TypeError) as exc:
-                result.quarantined.append(QuarantinedRecord(source=self.name, reason=str(exc), raw=line[:2000], line=lineno))
+                result.quarantined.append(
+                    QuarantinedRecord(source=self.name, reason=str(exc), raw=line[:2000], line=lineno)
+                )
                 continue
             result.events.append(event)
         return result
@@ -92,25 +104,56 @@ class ZeekSource(IngestionSource):
         attrs: dict[str, Any] = {"uid": rec.get("uid"), "zeek_log": log_type}
         etype, sev, msg = EventType.NETWORK_CONNECTION, Severity.INFO, ""
         if log_type == "conn":
-            attrs.update({k: rec.get(k) for k in ("service", "duration", "orig_bytes", "resp_bytes", "conn_state",
-                                                    "missed_bytes", "history") if rec.get(k) is not None})
+            attrs.update(
+                {
+                    k: rec.get(k)
+                    for k in (
+                        "service",
+                        "duration",
+                        "orig_bytes",
+                        "resp_bytes",
+                        "conn_state",
+                        "missed_bytes",
+                        "history",
+                    )
+                    if rec.get(k) is not None
+                }
+            )
             msg = f"{proto} {src}:{sport} -> {dst}:{dport} state={rec.get('conn_state')} service={rec.get('service')}"
         elif log_type == "dns":
             etype = EventType.DNS
-            attrs.update({"query": rec.get("query"), "qtype": rec.get("qtype_name"), "rcode": rec.get("rcode_name"),
-                          "answers": rec.get("answers")})
+            attrs.update(
+                {
+                    "query": rec.get("query"),
+                    "qtype": rec.get("qtype_name"),
+                    "rcode": rec.get("rcode_name"),
+                    "answers": rec.get("answers"),
+                }
+            )
             msg = f"DNS {rec.get('qtype_name')} {rec.get('query')} rcode={rec.get('rcode_name')}"
         elif log_type == "http":
             etype = EventType.HTTP_REQUEST
             status = _int(rec.get("status_code"))
-            attrs.update({"method": rec.get("method"), "host": rec.get("host"), "uri": rec.get("uri"),
-                          "status_code": status, "user_agent": rec.get("user_agent")})
+            attrs.update(
+                {
+                    "method": rec.get("method"),
+                    "host": rec.get("host"),
+                    "uri": rec.get("uri"),
+                    "status_code": status,
+                    "user_agent": rec.get("user_agent"),
+                }
+            )
             sev = Severity.WARNING if status and status >= 400 else Severity.INFO
             msg = f"HTTP {rec.get('method')} {rec.get('host')}{rec.get('uri')} -> {status}"
         elif log_type == "ssl":
             etype = EventType.TLS
-            attrs.update({"server_name": rec.get("server_name"), "version": rec.get("version"),
-                          "validation_status": rec.get("validation_status")})
+            attrs.update(
+                {
+                    "server_name": rec.get("server_name"),
+                    "version": rec.get("version"),
+                    "validation_status": rec.get("validation_status"),
+                }
+            )
             msg = f"TLS {rec.get('version')} sni={rec.get('server_name')} validation={rec.get('validation_status')}"
         elif log_type == "notice":
             etype, sev = EventType.NOTICE, Severity.WARNING
@@ -119,11 +162,24 @@ class ZeekSource(IngestionSource):
             msg = f"Zeek notice {rec.get('note')}: {rec.get('msg')}"
         else:
             msg = f"zeek {log_type} record"
-        cid = rec.get("community_id") or (community_id(src, dst, sport, dport, proto) if src and dst else None)
-        return CanonicalEvent(timestamp=ts, source="zeek", event_type=etype, severity=sev, message=msg,
-                              src_ip=src, dst_ip=dst, src_port=sport, dst_port=dport, community_id=cid,
-                              host=src, attributes={k: v for k, v in attrs.items() if v is not None},
-                              raw_ref=f"zeek:{log_type}:{rec.get('uid') or lineno}")
+        cid = rec.get("community_id") or (
+            community_id(src, dst, sport, dport, proto) if src and dst else None
+        )
+        return CanonicalEvent(
+            timestamp=ts,
+            source="zeek",
+            event_type=etype,
+            severity=sev,
+            message=msg,
+            src_ip=src,
+            dst_ip=dst,
+            src_port=sport,
+            dst_port=dport,
+            community_id=cid,
+            host=src,
+            attributes={k: v for k, v in attrs.items() if v is not None},
+            raw_ref=f"zeek:{log_type}:{rec.get('uid') or lineno}",
+        )
 
 
 _SURICATA_SEV = {1: Severity.CRITICAL, 2: Severity.ERROR, 3: Severity.WARNING}
@@ -142,7 +198,9 @@ class SuricataSource(IngestionSource):
                 rec = json.loads(raw)
                 result.events.append(self.to_event(rec, lineno))
             except (ValueError, KeyError, TypeError) as exc:
-                result.quarantined.append(QuarantinedRecord(source=self.name, reason=str(exc), raw=raw[:2000], line=lineno))
+                result.quarantined.append(
+                    QuarantinedRecord(source=self.name, reason=str(exc), raw=raw[:2000], line=lineno)
+                )
         return result
 
     def to_event(self, rec: dict[str, Any], lineno: int) -> CanonicalEvent:
@@ -159,10 +217,18 @@ class SuricataSource(IngestionSource):
             alert = rec.get("alert", {})
             etype = EventType.IDS_ALERT
             sev = _SURICATA_SEV.get(int(alert.get("severity", 3)), Severity.WARNING)
-            attrs.update({"signature": alert.get("signature"), "signature_id": alert.get("signature_id"),
-                          "category": alert.get("category"), "action": alert.get("action"),
-                          "alert_severity": alert.get("severity")})
-            msg = f"IDS alert [{alert.get('signature_id')}] {alert.get('signature')} ({alert.get('category')})"
+            attrs.update(
+                {
+                    "signature": alert.get("signature"),
+                    "signature_id": alert.get("signature_id"),
+                    "category": alert.get("category"),
+                    "action": alert.get("action"),
+                    "alert_severity": alert.get("severity"),
+                }
+            )
+            msg = (
+                f"IDS alert [{alert.get('signature_id')}] {alert.get('signature')} ({alert.get('category')})"
+            )
         elif et == "dns":
             etype = EventType.DNS
             dns = rec.get("dns", {})
@@ -173,8 +239,15 @@ class SuricataSource(IngestionSource):
             etype = EventType.HTTP_REQUEST
             http = rec.get("http", {})
             status = _int(http.get("status"))
-            attrs.update({"method": http.get("http_method"), "host": http.get("hostname"), "uri": http.get("url"),
-                          "status_code": status, "user_agent": http.get("http_user_agent")})
+            attrs.update(
+                {
+                    "method": http.get("http_method"),
+                    "host": http.get("hostname"),
+                    "uri": http.get("url"),
+                    "status_code": status,
+                    "user_agent": http.get("http_user_agent"),
+                }
+            )
             sev = Severity.WARNING if status and status >= 400 else Severity.INFO
             msg = f"HTTP {http.get('http_method')} {http.get('hostname')}{http.get('url')} -> {status}"
         elif et == "tls":
@@ -184,14 +257,32 @@ class SuricataSource(IngestionSource):
             msg = f"TLS {tls.get('version')} sni={tls.get('sni')}"
         else:
             flow = rec.get("flow", {})
-            attrs.update({"state": flow.get("state"), "bytes_toserver": flow.get("bytes_toserver"),
-                          "bytes_toclient": flow.get("bytes_toclient")})
+            attrs.update(
+                {
+                    "state": flow.get("state"),
+                    "bytes_toserver": flow.get("bytes_toserver"),
+                    "bytes_toclient": flow.get("bytes_toclient"),
+                }
+            )
             msg = f"{et or 'flow'} {proto} {src}:{sport} -> {dst}:{dport}"
-        cid = rec.get("community_id") or (community_id(src, dst, sport, dport, proto) if src and dst else None)
-        return CanonicalEvent(timestamp=ts, source="suricata", event_type=etype, severity=sev, message=msg,
-                              src_ip=src, dst_ip=dst, src_port=sport, dst_port=dport, community_id=cid,
-                              host=rec.get("host") or src, attributes={k: v for k, v in attrs.items() if v is not None},
-                              raw_ref=f"suricata:{rec.get('flow_id') or lineno}:{et}:{lineno}")
+        cid = rec.get("community_id") or (
+            community_id(src, dst, sport, dport, proto) if src and dst else None
+        )
+        return CanonicalEvent(
+            timestamp=ts,
+            source="suricata",
+            event_type=etype,
+            severity=sev,
+            message=msg,
+            src_ip=src,
+            dst_ip=dst,
+            src_port=sport,
+            dst_port=dport,
+            community_id=cid,
+            host=rec.get("host") or src,
+            attributes={k: v for k, v in attrs.items() if v is not None},
+            raw_ref=f"suricata:{rec.get('flow_id') or lineno}:{et}:{lineno}",
+        )
 
 
 CICIDS_URL = "https://www.unb.ca/cic/datasets/ids-2017.html"
@@ -218,8 +309,11 @@ class CICIDS2017Source(IngestionSource):
             try:
                 result.events.append(self.to_event(rec, lineno, str(options.get("file_name") or "flows.csv")))
             except (ValueError, KeyError) as exc:
-                result.quarantined.append(QuarantinedRecord(source=self.name, reason=str(exc), raw=",".join(row)[:2000],
-                                                            line=lineno))
+                result.quarantined.append(
+                    QuarantinedRecord(
+                        source=self.name, reason=str(exc), raw=",".join(row)[:2000], line=lineno
+                    )
+                )
         return result
 
     def to_event(self, rec: dict[str, str], lineno: int, file_name: str) -> CanonicalEvent:
@@ -229,14 +323,31 @@ class CICIDS2017Source(IngestionSource):
         sport, dport = _int(rec.get("Source Port")), _int(rec.get("Destination Port"))
         proto = _int(rec.get("Protocol")) or 0
         return CanonicalEvent(
-            timestamp=ts, source="cicids2017", event_type=EventType.NETWORK_CONNECTION, severity=Severity.INFO,
-            message=f"flow proto={proto} {src}:{sport} -> {dst}:{dport}", src_ip=src, dst_ip=dst,
-            src_port=sport, dst_port=dport, community_id=community_id(src, dst, sport, dport, proto),
-            anomaly_label=label.upper() != "BENIGN", host=src,
-            attributes={"label": label, "flow_duration": rec.get("Flow Duration"),
-                        "fwd_packets": rec.get("Total Fwd Packets"), "bwd_packets": rec.get("Total Backward Packets")},
-            provenance=DatasetProvenance(dataset="CIC-IDS2017", url=CICIDS_URL, file=file_name, line=lineno,
-                                         license="CIC dataset terms — cite Sharafaldin et al., ICISSP 2018"),
+            timestamp=ts,
+            source="cicids2017",
+            event_type=EventType.NETWORK_CONNECTION,
+            severity=Severity.INFO,
+            message=f"flow proto={proto} {src}:{sport} -> {dst}:{dport}",
+            src_ip=src,
+            dst_ip=dst,
+            src_port=sport,
+            dst_port=dport,
+            community_id=community_id(src, dst, sport, dport, proto),
+            anomaly_label=label.upper() != "BENIGN",
+            host=src,
+            attributes={
+                "label": label,
+                "flow_duration": rec.get("Flow Duration"),
+                "fwd_packets": rec.get("Total Fwd Packets"),
+                "bwd_packets": rec.get("Total Backward Packets"),
+            },
+            provenance=DatasetProvenance(
+                dataset="CIC-IDS2017",
+                url=CICIDS_URL,
+                file=file_name,
+                line=lineno,
+                license="CIC dataset terms — cite Sharafaldin et al., ICISSP 2018",
+            ),
             raw_ref=f"cicids2017:{file_name}:{lineno}",
         )
 

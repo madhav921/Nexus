@@ -42,7 +42,7 @@ class TokenPair:
     access_token: str
     refresh_token: str
     expires_in: int
-    token_type: str = "bearer"
+    token_type: str = "bearer"  # noqa: S105
 
 
 class AuthService:
@@ -86,12 +86,15 @@ class AuthService:
         async with self.db.session() as s:
             if (await s.execute(select(User).where(User.email == email))).scalar_one_or_none():
                 raise ConflictError("an account with this email already exists")
-            user = User(tenant_id=admin.tenant_id, email=email, password_hash=hash_password(password), role=role)
+            user = User(
+                tenant_id=admin.tenant_id, email=email, password_hash=hash_password(password), role=role
+            )
             s.add(user)
             await s.flush()
             p = Principal(user.id, admin.tenant_id, role, email)
-        await self.audit.record(admin.tenant_id, admin.email or admin.user_id, "user:create", p.user_id, "success",
-                                {"role": role})
+        await self.audit.record(
+            admin.tenant_id, admin.email or admin.user_id, "user:create", p.user_id, "success", {"role": role}
+        )
         return p
 
     async def login(self, email: str, password: str) -> TokenPair:
@@ -100,7 +103,9 @@ class AuthService:
             user = (await s.execute(select(User).where(User.email == email))).scalar_one_or_none()
         ok = verify_password(password, user.password_hash if user else _DUMMY_HASH)
         if not user or not ok or not user.is_active:
-            await self.audit.record(user.tenant_id if user else None, email, "auth:login", None, "failure", {})
+            await self.audit.record(
+                user.tenant_id if user else None, email, "auth:login", None, "failure", {}
+            )
             raise AuthError("invalid email or password")
         await self.audit.record(user.tenant_id, email, "auth:login", user.id, "success", {})
         return await self._issue(user)
@@ -108,22 +113,35 @@ class AuthService:
     async def _issue(self, user: User) -> TokenPair:
         token, digest = new_refresh_token()
         async with self.db.session() as s:
-            s.add(RefreshToken(user_id=user.id, token_hash=digest,
-                               expires_at=datetime.now(UTC) + timedelta(days=self.settings.refresh_token_days)))
-        return TokenPair(create_access_token(self.settings, user.id, user.tenant_id, user.role), token,
-                         self.settings.access_token_minutes * 60)
+            s.add(
+                RefreshToken(
+                    user_id=user.id,
+                    token_hash=digest,
+                    expires_at=datetime.now(UTC) + timedelta(days=self.settings.refresh_token_days),
+                )
+            )
+        return TokenPair(
+            create_access_token(self.settings, user.id, user.tenant_id, user.role),
+            token,
+            self.settings.access_token_minutes * 60,
+        )
 
     async def refresh(self, refresh_token: str) -> TokenPair:
         digest = hash_refresh_token(refresh_token)
         now = datetime.now(UTC)
         async with self.db.session() as s:
-            row = (await s.execute(select(RefreshToken).where(RefreshToken.token_hash == digest))).scalar_one_or_none()
+            row = (
+                await s.execute(select(RefreshToken).where(RefreshToken.token_hash == digest))
+            ).scalar_one_or_none()
             if row is None:
                 raise AuthError("invalid refresh token")
             if row.revoked_at is not None:
                 # Reuse of a rotated token: assume theft and revoke the whole family.
-                await s.execute(update(RefreshToken).where(RefreshToken.user_id == row.user_id,
-                                                           RefreshToken.revoked_at.is_(None)).values(revoked_at=now))
+                await s.execute(
+                    update(RefreshToken)
+                    .where(RefreshToken.user_id == row.user_id, RefreshToken.revoked_at.is_(None))
+                    .values(revoked_at=now)
+                )
                 await s.commit()
                 await self.audit.record(None, row.user_id, "auth:refresh_reuse", row.user_id, "failure", {})
                 raise AuthError("refresh token reuse detected; all sessions revoked")
@@ -137,5 +155,11 @@ class AuthService:
 
     async def logout(self, refresh_token: str) -> None:
         async with self.db.session() as s:
-            await s.execute(update(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(refresh_token),
-                                                       RefreshToken.revoked_at.is_(None)).values(revoked_at=datetime.now(UTC)))
+            await s.execute(
+                update(RefreshToken)
+                .where(
+                    RefreshToken.token_hash == hash_refresh_token(refresh_token),
+                    RefreshToken.revoked_at.is_(None),
+                )
+                .values(revoked_at=datetime.now(UTC))
+            )

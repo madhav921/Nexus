@@ -42,8 +42,13 @@ def _otel_severity(number: Any) -> Severity | None:
     if not number:
         return None
     n = int(number)
-    for upper, sev in ((4, Severity.TRACE), (8, Severity.DEBUG), (12, Severity.INFO), (16, Severity.WARNING),
-                       (20, Severity.ERROR)):
+    for upper, sev in (
+        (4, Severity.TRACE),
+        (8, Severity.DEBUG),
+        (12, Severity.INFO),
+        (16, Severity.WARNING),
+        (20, Severity.ERROR),
+    ):
         if n <= upper:
             return sev
     return Severity.CRITICAL
@@ -61,8 +66,9 @@ class OpenTelemetrySource(IngestionSource):
             try:
                 payload = json.loads(line)
             except json.JSONDecodeError as exc:
-                result.quarantined.append(QuarantinedRecord(source=self.name, reason=str(exc), raw=line[:2000],
-                                                            line=lineno))
+                result.quarantined.append(
+                    QuarantinedRecord(source=self.name, reason=str(exc), raw=line[:2000], line=lineno)
+                )
                 continue
             result.extend(self.parse_payload(payload))
         return result
@@ -75,10 +81,19 @@ class OpenTelemetrySource(IngestionSource):
             spans = otlp_to_spans(payload)
             result.spans += spans
             result.events += [
-                CanonicalEvent(timestamp=s.start, source=self.name, service=s.service, severity=Severity.ERROR,
-                               event_type=EventType.EXCEPTION, message=f"span {s.name} failed: {s.status_message or ''}",
-                               trace_id=s.trace_id, span_id=s.span_id, raw_ref=f"span:{s.trace_id}/{s.span_id}")
-                for s in spans if s.status.value == "error"
+                CanonicalEvent(
+                    timestamp=s.start,
+                    source=self.name,
+                    service=s.service,
+                    severity=Severity.ERROR,
+                    event_type=EventType.EXCEPTION,
+                    message=f"span {s.name} failed: {s.status_message or ''}",
+                    trace_id=s.trace_id,
+                    span_id=s.span_id,
+                    raw_ref=f"span:{s.trace_id}/{s.span_id}",
+                )
+                for s in spans
+                if s.status.value == "error"
             ]
         if "resourceMetrics" in payload:
             result.metrics += self._metrics(payload)
@@ -97,15 +112,24 @@ class OpenTelemetrySource(IngestionSource):
                     body = _any_value(rec.get("body"))
                     sev = Severity.parse(rec.get("severityText")) or _otel_severity(rec.get("severityNumber"))
                     exc_type = attrs.get("exception.type")
-                    events.append(CanonicalEvent(
-                        timestamp=ts, source=self.name, service=res.get("service.name"),
-                        host=res.get("host.name"), environment=res.get("deployment.environment"),
-                        severity=sev, message=str(body if not isinstance(body, dict) else json.dumps(body))[:8000],
-                        trace_id=_otlp_id(rec.get("traceId")), span_id=_otlp_id(rec.get("spanId")),
-                        error_code=str(exc_type) if exc_type else None,
-                        event_type=EventType.EXCEPTION if exc_type else EventType.LOG,
-                        attributes={k: v for k, v in attrs.items() if isinstance(v, str | int | float | bool)},
-                    ))
+                    events.append(
+                        CanonicalEvent(
+                            timestamp=ts,
+                            source=self.name,
+                            service=res.get("service.name"),
+                            host=res.get("host.name"),
+                            environment=res.get("deployment.environment"),
+                            severity=sev,
+                            message=str(body if not isinstance(body, dict) else json.dumps(body))[:8000],
+                            trace_id=_otlp_id(rec.get("traceId")),
+                            span_id=_otlp_id(rec.get("spanId")),
+                            error_code=str(exc_type) if exc_type else None,
+                            event_type=EventType.EXCEPTION if exc_type else EventType.LOG,
+                            attributes={
+                                k: v for k, v in attrs.items() if isinstance(v, str | int | float | bool)
+                            },
+                        )
+                    )
         return events
 
     def _metrics(self, payload: dict[str, Any]) -> list[MetricPoint]:
@@ -121,6 +145,13 @@ class OpenTelemetrySource(IngestionSource):
                         if ts is None or val is None:
                             continue
                         labels = {k: str(v) for k, v in _attrs(dp.get("attributes")).items()}
-                        points.append(MetricPoint(name=metric["name"], timestamp=ts, value=float(val),
-                                                  service=service, labels=labels))
+                        points.append(
+                            MetricPoint(
+                                name=metric["name"],
+                                timestamp=ts,
+                                value=float(val),
+                                service=service,
+                                labels=labels,
+                            )
+                        )
         return points

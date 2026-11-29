@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 import re
@@ -27,10 +28,10 @@ class HashingEmbedder:
     def _features(self, text: str) -> list[str]:
         words = _TOKEN.findall(text.lower())
         feats = [f"w:{w}" for w in words]
-        feats += [f"b:{a}_{b}" for a, b in zip(words, words[1:], strict=False)]
+        feats += [f"b:{a}_{b}" for a, b in itertools.pairwise(words)]
         for w in words:
             padded = f"#{w}#"
-            feats += [f"c:{padded[i:i + 3]}" for i in range(len(padded) - 2)]
+            feats += [f"c:{padded[i : i + 3]}" for i in range(len(padded) - 2)]
         return feats
 
     def embed_one(self, text: str) -> list[float]:
@@ -52,8 +53,12 @@ class MockChatProvider:
     provider = "mock"
     capabilities = Capabilities(structured_output=True, tool_calling=False, max_context_tokens=32000)
 
-    def __init__(self, model: str = "mock", script: list[str] | None = None,
-                 responder: Callable[[ChatRequest], str] | None = None) -> None:
+    def __init__(
+        self,
+        model: str = "mock",
+        script: list[str] | None = None,
+        responder: Callable[[ChatRequest], str] | None = None,
+    ) -> None:
         self.model = model
         self.script = list(script or [])
         self.responder = responder
@@ -68,5 +73,9 @@ class MockChatProvider:
         else:
             text = json.dumps({})
         prompt = sum(len(m.content) for m in request.messages) // 4
-        return ChatResponse(text=text, model=self.model, provider=self.provider,
-                            usage=Usage(prompt_tokens=prompt, completion_tokens=len(text) // 4))
+        return ChatResponse(
+            text=text,
+            model=self.model,
+            provider=self.provider,
+            usage=Usage(prompt_tokens=prompt, completion_tokens=len(text) // 4),
+        )

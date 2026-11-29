@@ -44,7 +44,9 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15
     refresh_token_days: int = 7
     allow_registration: bool = True
-    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173", "http://localhost:3000"])
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://localhost:3000"]
+    )
     max_request_bytes: int = 2 * 1024 * 1024
     max_upload_bytes: int = 25 * 1024 * 1024
     upload_dir: str = "./data/uploads"
@@ -117,7 +119,9 @@ class Settings(BaseSettings):
             if len(secret) < 32:
                 raise ValueError("NEXUS_JWT_SECRET must be set to at least 32 characters in production")
             if self.database_url.startswith("sqlite"):
-                raise ValueError("SQLite is not supported in production; set NEXUS_DATABASE_URL to PostgreSQL")
+                raise ValueError(
+                    "SQLite is not supported in production; set NEXUS_DATABASE_URL to PostgreSQL"
+                )
         return self
 
     @property

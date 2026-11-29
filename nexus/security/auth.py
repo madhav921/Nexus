@@ -34,7 +34,10 @@ def verify_password(password: str, hashed: str) -> bool:
 def validate_password_strength(password: str) -> None:
     if len(password) < 12:
         raise ValueError("password must be at least 12 characters")
-    classes = sum(any(f(c) for c in password) for f in (str.islower, str.isupper, str.isdigit, lambda c: not c.isalnum()))
+    classes = sum(
+        any(f(c) for c in password)
+        for f in (str.islower, str.isupper, str.isdigit, lambda c: not c.isalnum())
+    )
     if classes < 3:
         raise ValueError("password must mix at least three of: lowercase, uppercase, digits, symbols")
 
@@ -52,14 +55,25 @@ def _secret(settings: Settings) -> str:
 
 def create_access_token(settings: Settings, user_id: str, tenant_id: str, role: str) -> str:
     now = datetime.now(UTC)
-    payload = {"sub": user_id, "tid": tenant_id, "role": role, "type": "access", "iat": now,
-               "exp": now + timedelta(minutes=settings.access_token_minutes), "jti": secrets.token_hex(8)}
+    payload = {
+        "sub": user_id,
+        "tid": tenant_id,
+        "role": role,
+        "type": "access",
+        "iat": now,
+        "exp": now + timedelta(minutes=settings.access_token_minutes),
+        "jti": secrets.token_hex(8),
+    }
     return jwt.encode(payload, _secret(settings), algorithm=settings.jwt_algorithm)
 
 
 def decode_access_token(settings: Settings, token: str) -> dict[str, Any]:
-    payload = jwt.decode(token, _secret(settings), algorithms=[settings.jwt_algorithm],
-                         options={"require": ["exp", "sub", "tid", "role", "type"]})
+    payload = jwt.decode(
+        token,
+        _secret(settings),
+        algorithms=[settings.jwt_algorithm],
+        options={"require": ["exp", "sub", "tid", "role", "type"]},
+    )
     if payload.get("type") != "access":
         raise jwt.InvalidTokenError("not an access token")
     return dict(payload)

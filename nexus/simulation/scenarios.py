@@ -26,12 +26,26 @@ _RESOLUTION = {
 
 # (kind, targets, distractor sets)
 _MATRIX: list[tuple[str, list[str], list[list[str]]]] = [
-    ("db_connection_exhaustion", ["product-catalog", "accounting"],
-     [["unrelated_deploy:ad"], ["noise_errors:email"], ["unrelated_deploy:email", "unrelated_flag:frontend"]]),
-    ("deployment_regression", ["currency", "shipping", "payment", "quote", "ad"],
-     [["noise_errors:email"], ["unrelated_flag:frontend"]]),
+    (
+        "db_connection_exhaustion",
+        ["product-catalog", "accounting"],
+        [
+            ["unrelated_deploy:ad"],
+            ["noise_errors:email"],
+            ["unrelated_deploy:email", "unrelated_flag:frontend"],
+        ],
+    ),
+    (
+        "deployment_regression",
+        ["currency", "shipping", "payment", "quote", "ad"],
+        [["noise_errors:email"], ["unrelated_flag:frontend"]],
+    ),
     ("service_crash", ["payment", "currency", "recommendation", "email"], [["unrelated_deploy:ad"], []]),
-    ("dependency_timeout", ["quote", "currency", "product-catalog"], [["noise_errors:payment"], ["unrelated_deploy:email"]]),
+    (
+        "dependency_timeout",
+        ["quote", "currency", "product-catalog"],
+        [["noise_errors:payment"], ["unrelated_deploy:email"]],
+    ),
     ("memory_leak", ["recommendation", "checkout", "ad"], [[], ["noise_errors:email"]]),
     ("cpu_saturation", ["frontend", "product-catalog"], [["unrelated_deploy:currency"], []]),
     ("cache_failure", ["valkey-cart"], [[], ["unrelated_deploy:cart"], ["noise_errors:payment"]]),
@@ -60,32 +74,59 @@ def build_catalog() -> list[ScenarioSpec]:
             for i, distractors in enumerate(distractor_sets):
                 seed += 7
                 sid = f"{kind}__{target.replace('.', '_')}__{i}"
-                specs.append(ScenarioSpec(
-                    scenario_id=sid, title=f"{kind.replace('_', ' ')} in {target}",
-                    fault=FaultSpec(kind=kind, target=target, onset_min=30 + (seed % 5), intensity=1.0),
-                    seed=seed, distractors=distractors, expected_category=kind, expected_component=target,
-                    expected_affected=_affected(kind, target), expected_resolution=_RESOLUTION[kind],
-                    domain="security" if kind in SECURITY_KINDS else "reliability",
-                ))
+                specs.append(
+                    ScenarioSpec(
+                        scenario_id=sid,
+                        title=f"{kind.replace('_', ' ')} in {target}",
+                        fault=FaultSpec(kind=kind, target=target, onset_min=30 + (seed % 5), intensity=1.0),
+                        seed=seed,
+                        distractors=distractors,
+                        expected_category=kind,
+                        expected_component=target,
+                        expected_affected=_affected(kind, target),
+                        expected_resolution=_RESOLUTION[kind],
+                        domain="security" if kind in SECURITY_KINDS else "reliability",
+                    )
+                )
     return specs
 
 
 # Hard tier: weaker faults (intensity 0.35-0.5), multiple distractors including an unrelated deploy *to a
 # symptom service*, and noisy errors elsewhere. These are expected to fail more often.
 _HARD: list[tuple[str, str, list[str], list[str]]] = [
-    ("db_connection_exhaustion", "product-catalog", ["unrelated_deploy:frontend", "noise_errors:payment"], ["traces"]),
+    (
+        "db_connection_exhaustion",
+        "product-catalog",
+        ["unrelated_deploy:frontend", "noise_errors:payment"],
+        ["traces"],
+    ),
     ("db_connection_exhaustion", "accounting", ["unrelated_deploy:checkout"], ["target_metrics"]),
     ("deployment_regression", "currency", ["unrelated_deploy:checkout", "noise_errors:email"], ["traces"]),
-    ("deployment_regression", "quote", ["unrelated_deploy:shipping", "unrelated_flag:frontend"], ["target_logs"]),
+    (
+        "deployment_regression",
+        "quote",
+        ["unrelated_deploy:shipping", "unrelated_flag:frontend"],
+        ["target_logs"],
+    ),
     ("service_crash", "email", ["unrelated_deploy:checkout", "noise_errors:payment"], ["target_metrics"]),
     ("service_crash", "currency", ["noise_errors:email"], ["traces", "target_logs"]),
     ("dependency_timeout", "currency", ["unrelated_deploy:frontend", "noise_errors:email"], ["traces"]),
     ("dependency_timeout", "quote", ["unrelated_deploy:shipping"], ["target_metrics"]),
     ("memory_leak", "checkout", ["unrelated_deploy:frontend"], ["target_logs"]),
     ("memory_leak", "ad", ["noise_errors:payment"], ["changes", "traces"]),
-    ("cpu_saturation", "product-catalog", ["unrelated_deploy:recommendation", "noise_errors:email"], ["traces"]),
+    (
+        "cpu_saturation",
+        "product-catalog",
+        ["unrelated_deploy:recommendation", "noise_errors:email"],
+        ["traces"],
+    ),
     ("cache_failure", "valkey-cart", ["unrelated_deploy:cart", "unrelated_flag:frontend"], ["traces"]),
-    ("queue_consumer_lag", "fraud-detection", ["unrelated_deploy:checkout", "noise_errors:payment"], ["target_logs"]),
+    (
+        "queue_consumer_lag",
+        "fraud-detection",
+        ["unrelated_deploy:checkout", "noise_errors:payment"],
+        ["target_logs"],
+    ),
     ("config_error", "shipping", ["unrelated_deploy:quote", "noise_errors:email"], ["changes"]),
     ("config_error", "email", ["unrelated_deploy:email"], ["traces"]),
 ]
@@ -95,23 +136,45 @@ def build_hard_catalog() -> list[ScenarioSpec]:
     out = []
     for i, (kind, target, distractors, drop) in enumerate(_HARD):
         seed = 5000 + i * 13
-        out.append(ScenarioSpec(
-            scenario_id=f"hard__{kind}__{target}__{'-'.join(drop)}", title=f"[hard] {kind.replace('_', ' ')} in {target}",
-            fault=FaultSpec(kind=kind, target=target, onset_min=31, intensity=0.35 + (i % 3) * 0.075), seed=seed,
-            distractors=distractors, expected_category=kind, expected_component=target,
-            expected_affected=_affected(kind, target), expected_resolution=_RESOLUTION[kind], drop=drop,
-            description=f"signal dropout: {', '.join(drop)}"))
+        out.append(
+            ScenarioSpec(
+                scenario_id=f"hard__{kind}__{target}__{'-'.join(drop)}",
+                title=f"[hard] {kind.replace('_', ' ')} in {target}",
+                fault=FaultSpec(kind=kind, target=target, onset_min=31, intensity=0.35 + (i % 3) * 0.075),
+                seed=seed,
+                distractors=distractors,
+                expected_category=kind,
+                expected_component=target,
+                expected_affected=_affected(kind, target),
+                expected_resolution=_RESOLUTION[kind],
+                drop=drop,
+                description=f"signal dropout: {', '.join(drop)}",
+            )
+        )
     return out
 
 
 def build_control_catalog() -> list[ScenarioSpec]:
     """Healthy systems with distractors only — used to measure the false-positive rate."""
-    variants = [["unrelated_deploy:ad"], ["noise_errors:email"], ["unrelated_deploy:checkout", "noise_errors:payment"],
-                ["unrelated_flag:frontend"], ["unrelated_deploy:currency", "noise_errors:email"]]
-    return [ScenarioSpec(scenario_id=f"control__healthy__{i}", title="healthy system (control)",
-                         fault=FaultSpec(kind="none", target="none", onset_min=31), seed=9000 + i * 11,
-                         distractors=d, expected_category="none", expected_component="none")
-            for i, d in enumerate(variants)]
+    variants = [
+        ["unrelated_deploy:ad"],
+        ["noise_errors:email"],
+        ["unrelated_deploy:checkout", "noise_errors:payment"],
+        ["unrelated_flag:frontend"],
+        ["unrelated_deploy:currency", "noise_errors:email"],
+    ]
+    return [
+        ScenarioSpec(
+            scenario_id=f"control__healthy__{i}",
+            title="healthy system (control)",
+            fault=FaultSpec(kind="none", target="none", onset_min=31),
+            seed=9000 + i * 11,
+            distractors=d,
+            expected_category="none",
+            expected_component="none",
+        )
+        for i, d in enumerate(variants)
+    ]
 
 
 CATALOG = build_catalog()

@@ -64,7 +64,9 @@ class CeleryRunner:
         self.app = app
 
     async def run_investigation(self, investigation_id: str) -> None:
-        self.app.send_task("nexus.run_investigation", args=[investigation_id], task_id=f"inv-{investigation_id}")
+        self.app.send_task(
+            "nexus.run_investigation", args=[investigation_id], task_id=f"inv-{investigation_id}"
+        )
 
     async def resume_investigation(self, investigation_id: str, decisions: dict[str, str] | None) -> None:
         self.app.send_task("nexus.resume_investigation", args=[investigation_id, decisions])

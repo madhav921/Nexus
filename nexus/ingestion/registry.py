@@ -13,8 +13,16 @@ from nexus.ingestion.opentelemetry import OpenTelemetrySource
 
 _ALL: dict[str, type[IngestionSource]] = {
     cls.name: cls
-    for cls in (GenericLogSource, OpenTelemetrySource, LogHubSource, ZeekSource, SuricataSource, CICIDS2017Source,
-                ChangeEventSource, PrometheusExportSource)
+    for cls in (
+        GenericLogSource,
+        OpenTelemetrySource,
+        LogHubSource,
+        ZeekSource,
+        SuricataSource,
+        CICIDS2017Source,
+        ChangeEventSource,
+        PrometheusExportSource,
+    )
 }
 
 

@@ -41,7 +41,9 @@ def registered_domain(name: str) -> str:
 
 @dataclass
 class NetworkFinding:
-    kind: str  # suspicious_dns | port_scan | brute_force_auth | ids_alert | lateral_movement | unusual_outbound
+    kind: (
+        str  # suspicious_dns | port_scan | brute_force_auth | ids_alert | lateral_movement | unusual_outbound
+    )
     confirmed: bool
     summary: str
     src: str | None
@@ -52,7 +54,9 @@ class NetworkFinding:
     first_seen: object = None
 
 
-def analyze_dns(events: list[CanonicalEvent], min_queries: int = 30, entropy_th: float = 3.5) -> list[NetworkFinding]:
+def analyze_dns(
+    events: list[CanonicalEvent], min_queries: int = 30, entropy_th: float = 3.5
+) -> list[NetworkFinding]:
     per_domain: dict[tuple[str | None, str], list[CanonicalEvent]] = defaultdict(list)
     for e in events:
         if e.event_type != EventType.DNS:
@@ -73,19 +77,36 @@ def analyze_dns(events: list[CanonicalEvent], min_queries: int = 30, entropy_th:
         txt = sum(1 for e in evs if str(e.attributes.get("qtype", "")).upper() == "TXT")
         if len(evs) >= min_queries and unique / len(evs) > 0.8 and (ent >= entropy_th or avg_len > 30):
             score = round(min(len(evs) / 100, 3) + ent / 2 + (txt / len(evs)), 2)
-            findings.append(NetworkFinding(
-                kind="suspicious_dns", confirmed=False,
-                summary=(f"{src} issued {len(evs)} queries to {unique} unique high-entropy subdomains of {domain} "
-                         f"(avg entropy {ent:.2f}, avg label length {avg_len:.0f}, {nx} NXDOMAIN, {txt} TXT) — "
-                         "consistent with DNS tunnelling/exfiltration or DGA; not confirmed"),
-                src=src, dst=domain, score=score, event_ids=[e.event_id for e in evs[:20]],
-                data={"queries": len(evs), "unique_subdomains": unique, "avg_entropy": round(ent, 2),
-                      "avg_length": round(avg_len, 1), "nxdomain": nx, "txt": txt},
-                first_seen=min(e.timestamp for e in evs)))
+            findings.append(
+                NetworkFinding(
+                    kind="suspicious_dns",
+                    confirmed=False,
+                    summary=(
+                        f"{src} issued {len(evs)} queries to {unique} unique high-entropy subdomains of {domain} "
+                        f"(avg entropy {ent:.2f}, avg label length {avg_len:.0f}, {nx} NXDOMAIN, {txt} TXT) — "
+                        "consistent with DNS tunnelling/exfiltration or DGA; not confirmed"
+                    ),
+                    src=src,
+                    dst=domain,
+                    score=score,
+                    event_ids=[e.event_id for e in evs[:20]],
+                    data={
+                        "queries": len(evs),
+                        "unique_subdomains": unique,
+                        "avg_entropy": round(ent, 2),
+                        "avg_length": round(avg_len, 1),
+                        "nxdomain": nx,
+                        "txt": txt,
+                    },
+                    first_seen=min(e.timestamp for e in evs),
+                )
+            )
     return findings
 
 
-def analyze_scans(events: list[CanonicalEvent], min_ports: int = 25, min_hosts: int = 15) -> list[NetworkFinding]:
+def analyze_scans(
+    events: list[CanonicalEvent], min_ports: int = 25, min_hosts: int = 15
+) -> list[NetworkFinding]:
     ports: dict[str, set[tuple[str | None, int | None]]] = defaultdict(set)
     failed: Counter[str] = Counter()
     evs_by_src: dict[str, list[CanonicalEvent]] = defaultdict(list)
@@ -103,14 +124,26 @@ def analyze_scans(events: list[CanonicalEvent], min_ports: int = 25, min_hosts: 
         n = len(evs_by_src[src])
         fail_ratio = failed[src] / n if n else 0.0
         if (len(dst_ports) >= min_ports or len(dst_hosts) >= min_hosts) and fail_ratio >= 0.5:
-            out.append(NetworkFinding(
-                kind="port_scan", confirmed=False,
-                summary=(f"{src} contacted {len(dst_ports)} distinct ports on {len(dst_hosts)} hosts; "
-                         f"{fail_ratio:.0%} of {n} connections failed/rejected — scan-like behaviour"),
-                src=src, dst=None, score=round(min(len(dst_ports) / 50, 3) + fail_ratio, 2),
-                event_ids=[e.event_id for e in evs_by_src[src][:20]],
-                data={"distinct_ports": len(dst_ports), "distinct_hosts": len(dst_hosts), "failed_ratio": round(fail_ratio, 2)},
-                first_seen=min(e.timestamp for e in evs_by_src[src])))
+            out.append(
+                NetworkFinding(
+                    kind="port_scan",
+                    confirmed=False,
+                    summary=(
+                        f"{src} contacted {len(dst_ports)} distinct ports on {len(dst_hosts)} hosts; "
+                        f"{fail_ratio:.0%} of {n} connections failed/rejected — scan-like behaviour"
+                    ),
+                    src=src,
+                    dst=None,
+                    score=round(min(len(dst_ports) / 50, 3) + fail_ratio, 2),
+                    event_ids=[e.event_id for e in evs_by_src[src][:20]],
+                    data={
+                        "distinct_ports": len(dst_ports),
+                        "distinct_hosts": len(dst_hosts),
+                        "failed_ratio": round(fail_ratio, 2),
+                    },
+                    first_seen=min(e.timestamp for e in evs_by_src[src]),
+                )
+            )
     return out
 
 
@@ -121,7 +154,9 @@ def analyze_auth(events: list[CanonicalEvent], min_failures: int = 15) -> list[N
     for e in events:
         status = e.attributes.get("status_code")
         uri = str(e.attributes.get("uri") or "")
-        is_auth = e.event_type == EventType.AUTH or any(k in uri.lower() for k in ("login", "auth", "signin", "token"))
+        is_auth = e.event_type == EventType.AUTH or any(
+            k in uri.lower() for k in ("login", "auth", "signin", "token")
+        )
         if not is_auth:
             continue
         key = (e.src_ip, e.dst_ip)
@@ -135,15 +170,26 @@ def analyze_auth(events: list[CanonicalEvent], min_failures: int = 15) -> list[N
         if len(evs) < min_failures:
             continue
         later_success = [s for s in success.get(key, []) if s.timestamp >= evs[0].timestamp]
-        out.append(NetworkFinding(
-            kind="brute_force_auth", confirmed=False,
-            summary=(f"{key[0]} made {len(evs)} failed authentication attempts against {key[1]}"
-                     + (f", followed by {len(later_success)} successful login(s) — possible credential compromise"
-                        if later_success else "")),
-            src=key[0], dst=key[1], score=round(min(len(evs) / 30, 3) + (1.5 if later_success else 0), 2),
-            event_ids=[e.event_id for e in (evs[:15] + later_success[:5])],
-            data={"failures": len(evs), "successes_after": len(later_success)},
-            first_seen=evs[0].timestamp))
+        out.append(
+            NetworkFinding(
+                kind="brute_force_auth",
+                confirmed=False,
+                summary=(
+                    f"{key[0]} made {len(evs)} failed authentication attempts against {key[1]}"
+                    + (
+                        f", followed by {len(later_success)} successful login(s) — possible credential compromise"
+                        if later_success
+                        else ""
+                    )
+                ),
+                src=key[0],
+                dst=key[1],
+                score=round(min(len(evs) / 30, 3) + (1.5 if later_success else 0), 2),
+                event_ids=[e.event_id for e in (evs[:15] + later_success[:5])],
+                data={"failures": len(evs), "successes_after": len(later_success)},
+                first_seen=evs[0].timestamp,
+            )
+        )
     return out
 
 
@@ -158,13 +204,24 @@ def analyze_alerts(events: list[CanonicalEvent]) -> list[NetworkFinding]:
         dsts = Counter(e.dst_ip for e in evs)
         cids = {e.community_id for e in evs if e.community_id}
         cat = evs[0].attributes.get("category")
-        out.append(NetworkFinding(
-            kind="ids_alert", confirmed=True,
-            summary=f"{len(evs)}x IDS alert '{sig}'{f' ({cat})' if cat else ''} from {src} to {', '.join(str(d) for d, _ in dsts.most_common(3))}",
-            src=src, dst=dsts.most_common(1)[0][0], score=round(1.5 + min(len(evs) / 10, 2), 2),
-            event_ids=[e.event_id for e in evs[:20]],
-            data={"signature": sig, "count": len(evs), "category": cat, "community_ids": sorted(cids)[:10]},
-            first_seen=min(e.timestamp for e in evs)))
+        out.append(
+            NetworkFinding(
+                kind="ids_alert",
+                confirmed=True,
+                summary=f"{len(evs)}x IDS alert '{sig}'{f' ({cat})' if cat else ''} from {src} to {', '.join(str(d) for d, _ in dsts.most_common(3))}",
+                src=src,
+                dst=dsts.most_common(1)[0][0],
+                score=round(1.5 + min(len(evs) / 10, 2), 2),
+                event_ids=[e.event_id for e in evs[:20]],
+                data={
+                    "signature": sig,
+                    "count": len(evs),
+                    "category": cat,
+                    "community_ids": sorted(cids)[:10],
+                },
+                first_seen=min(e.timestamp for e in evs),
+            )
+        )
     return out
 
 
@@ -172,22 +229,38 @@ def analyze_lateral(events: list[CanonicalEvent], min_targets: int = 5) -> list[
     targets: dict[str, set[str]] = defaultdict(set)
     evs_by: dict[str, list[CanonicalEvent]] = defaultdict(list)
     for e in events:
-        if (e.event_type == EventType.NETWORK_CONNECTION and e.dst_port in ADMIN_PORTS
-                and is_internal(e.src_ip) and is_internal(e.dst_ip) and e.src_ip and e.dst_ip):
+        if (
+            e.event_type == EventType.NETWORK_CONNECTION
+            and e.dst_port in ADMIN_PORTS
+            and is_internal(e.src_ip)
+            and is_internal(e.dst_ip)
+            and e.src_ip
+            and e.dst_ip
+        ):
             if str(e.attributes.get("conn_state", "SF")) in FAILED_CONN_STATES:
                 continue
             targets[e.src_ip].add(e.dst_ip)
             evs_by[e.src_ip].append(e)
     return [
         NetworkFinding(
-            kind="lateral_movement", confirmed=False,
-            summary=(f"internal host {src} established admin-protocol sessions (SMB/RDP/SSH/WinRM) to "
-                     f"{len(dsts)} internal hosts — possible lateral movement indicator"),
-            src=src, dst=None, score=round(min(len(dsts) / 5, 3), 2),
+            kind="lateral_movement",
+            confirmed=False,
+            summary=(
+                f"internal host {src} established admin-protocol sessions (SMB/RDP/SSH/WinRM) to "
+                f"{len(dsts)} internal hosts — possible lateral movement indicator"
+            ),
+            src=src,
+            dst=None,
+            score=round(min(len(dsts) / 5, 3), 2),
             event_ids=[e.event_id for e in evs_by[src][:20]],
-            data={"targets": sorted(dsts)[:20], "ports": sorted({e.dst_port for e in evs_by[src] if e.dst_port})},
-            first_seen=min(e.timestamp for e in evs_by[src]))
-        for src, dsts in targets.items() if len(dsts) >= min_targets
+            data={
+                "targets": sorted(dsts)[:20],
+                "ports": sorted({e.dst_port for e in evs_by[src] if e.dst_port}),
+            },
+            first_seen=min(e.timestamp for e in evs_by[src]),
+        )
+        for src, dsts in targets.items()
+        if len(dsts) >= min_targets
     ]
 
 

@@ -49,8 +49,19 @@ class HistoricalIncidentIn(BaseModel):
 
 
 def incident_text(i: HistoricalIncidentIn | HistoricalIncident) -> str:
-    return " ".join(filter(None, [i.title, i.summary, i.root_cause or "", " ".join(i.services or []),
-                                  " ".join(i.signatures or []), i.resolution or ""]))
+    return " ".join(
+        filter(
+            None,
+            [
+                i.title,
+                i.summary,
+                i.root_cause or "",
+                " ".join(i.services or []),
+                " ".join(i.signatures or []),
+                i.resolution or "",
+            ],
+        )
+    )
 
 
 @dataclass
@@ -63,9 +74,12 @@ class _Row:
 
 
 class KnowledgeStore(Protocol):
-    async def add_document(self, tenant_id: str, doc: dict[str, Any], chunks: list[tuple[str, list[float]]],
-                           model: str) -> tuple[str, bool]: ...
-    async def add_incidents(self, tenant_id: str, items: list[tuple[HistoricalIncidentIn, list[float]]], model: str) -> int: ...
+    async def add_document(
+        self, tenant_id: str, doc: dict[str, Any], chunks: list[tuple[str, list[float]]], model: str
+    ) -> tuple[str, bool]: ...
+    async def add_incidents(
+        self, tenant_id: str, items: list[tuple[HistoricalIncidentIn, list[float]]], model: str
+    ) -> int: ...
     async def chunk_rows(self, tenant_id: str, model: str, include_admin: bool) -> list[_Row]: ...
     async def incident_rows(self, tenant_id: str, model: str) -> list[_Row]: ...
     async def list_documents(self, tenant_id: str, include_admin: bool) -> list[dict[str, Any]]: ...
@@ -76,21 +90,42 @@ class KnowledgeBase:
         self.store = store
         self.embedder = embedder
 
-    async def add_document(self, tenant_id: str, title: str, text: str, doc_type: str = "runbook",
-                           source: str = "upload", services: list[str] | None = None, tags: list[str] | None = None,
-                           created_by: str | None = None, visibility: str = "tenant") -> tuple[str, bool]:
+    async def add_document(
+        self,
+        tenant_id: str,
+        title: str,
+        text: str,
+        doc_type: str = "runbook",
+        source: str = "upload",
+        services: list[str] | None = None,
+        tags: list[str] | None = None,
+        created_by: str | None = None,
+        visibility: str = "tenant",
+    ) -> tuple[str, bool]:
         if doc_type not in {"runbook", "postmortem", "doc"}:
             raise ValueError("doc_type must be runbook, postmortem or doc")
         chunks = chunk_text(text)
         vectors = await self.embedder.embed([f"{title}\n{c}" for c in chunks])
         checksum = hashlib.sha256(text.encode()).hexdigest()
-        doc = {"title": title[:300], "doc_type": doc_type, "source": source[:300], "checksum": checksum,
-               "services": services or [], "tags": tags or [], "created_by": created_by, "visibility": visibility}
-        return await self.store.add_document(tenant_id, doc, list(zip(chunks, vectors, strict=True)), self.embedder.model_id)
+        doc = {
+            "title": title[:300],
+            "doc_type": doc_type,
+            "source": source[:300],
+            "checksum": checksum,
+            "services": services or [],
+            "tags": tags or [],
+            "created_by": created_by,
+            "visibility": visibility,
+        }
+        return await self.store.add_document(
+            tenant_id, doc, list(zip(chunks, vectors, strict=True)), self.embedder.model_id
+        )
 
     async def import_incidents(self, tenant_id: str, items: list[HistoricalIncidentIn]) -> int:
         vectors = await self.embedder.embed([incident_text(i) for i in items])
-        return await self.store.add_incidents(tenant_id, list(zip(items, vectors, strict=True)), self.embedder.model_id)
+        return await self.store.add_incidents(
+            tenant_id, list(zip(items, vectors, strict=True)), self.embedder.model_id
+        )
 
     async def _hybrid(self, rows: list[_Row], query: str, k: int) -> list[tuple[_Row, float, float, float]]:
         if not rows:
@@ -104,29 +139,55 @@ class KnowledgeBase:
         best = sorted(fused, key=lambda i: -fused[i])[:k]
         return [(rows[i], round(fused[i], 5), round(sem[i], 4), round(kw[i], 3)) for i in best]
 
-    async def search_runbooks(self, tenant_id: str, query: str, k: int = 5, services: list[str] | None = None,
-                              doc_types: list[str] | None = None, include_admin: bool = False) -> list[RetrievedChunk]:
+    async def search_runbooks(
+        self,
+        tenant_id: str,
+        query: str,
+        k: int = 5,
+        services: list[str] | None = None,
+        doc_types: list[str] | None = None,
+        include_admin: bool = False,
+    ) -> list[RetrievedChunk]:
         rows = await self.store.chunk_rows(tenant_id, self.embedder.model_id, include_admin)
         if doc_types:
             rows = [r for r in rows if r.meta.get("doc_type") in doc_types]
         if services:
-            boosted = [r for r in rows if set(r.meta.get("services") or []) & set(services) or not r.meta.get("services")]
+            boosted = [
+                r
+                for r in rows
+                if set(r.meta.get("services") or []) & set(services) or not r.meta.get("services")
+            ]
             rows = boosted or rows
         return [
-            RetrievedChunk(document_id=r.meta["document_id"], chunk_id=r.id, title=r.meta["title"],
-                           doc_type=r.meta["doc_type"], source=r.meta["source"], text=r.text, score=score,
-                           semantic_score=s, keyword_score=kw, services=r.meta.get("services") or [])
+            RetrievedChunk(
+                document_id=r.meta["document_id"],
+                chunk_id=r.id,
+                title=r.meta["title"],
+                doc_type=r.meta["doc_type"],
+                source=r.meta["source"],
+                text=r.text,
+                score=score,
+                semantic_score=s,
+                keyword_score=kw,
+                services=r.meta.get("services") or [],
+            )
             for r, score, s, kw in await self._hybrid(rows, query, k)
         ]
 
-    async def search_incidents(self, tenant_id: str, query: str, k: int = 5,
-                               services: list[str] | None = None) -> list[SimilarIncident]:
+    async def search_incidents(
+        self, tenant_id: str, query: str, k: int = 5, services: list[str] | None = None
+    ) -> list[SimilarIncident]:
         rows = await self.store.incident_rows(tenant_id, self.embedder.model_id)
         results = await self._hybrid(rows, query + " " + " ".join(services or []), k)
         return [
-            SimilarIncident(incident_ref=r.meta["ref"], title=r.meta["title"], root_cause_category=r.meta.get("category"),
-                            resolution=r.meta.get("resolution"), score=score,
-                            source=f"historical_incidents/{r.meta['ref']} (semantic={s}, keyword={kw})")
+            SimilarIncident(
+                incident_ref=r.meta["ref"],
+                title=r.meta["title"],
+                root_cause_category=r.meta.get("category"),
+                resolution=r.meta.get("resolution"),
+                score=score,
+                source=f"historical_incidents/{r.meta['ref']} (semantic={s}, keyword={kw})",
+            )
             for r, score, s, kw in results
         ]
 
@@ -135,26 +196,49 @@ class SqlKnowledgeStore:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    async def add_document(self, tenant_id: str, doc: dict[str, Any], chunks: list[tuple[str, list[float]]],
-                           model: str) -> tuple[str, bool]:
+    async def add_document(
+        self, tenant_id: str, doc: dict[str, Any], chunks: list[tuple[str, list[float]]], model: str
+    ) -> tuple[str, bool]:
         async with self.db.session() as s:
-            existing = (await s.execute(select(KnowledgeDocument).where(
-                KnowledgeDocument.tenant_id == tenant_id, KnowledgeDocument.checksum == doc["checksum"]))).scalar_one_or_none()
+            existing = (
+                await s.execute(
+                    select(KnowledgeDocument).where(
+                        KnowledgeDocument.tenant_id == tenant_id,
+                        KnowledgeDocument.checksum == doc["checksum"],
+                    )
+                )
+            ).scalar_one_or_none()
             if existing:
                 return existing.id, False
             d = KnowledgeDocument(tenant_id=tenant_id, **doc)
             s.add(d)
             await s.flush()
-            s.add_all(KnowledgeChunk(document_id=d.id, tenant_id=tenant_id, chunk_index=i, text=t, embedding=v,
-                                     embedding_model=model) for i, (t, v) in enumerate(chunks))
+            s.add_all(
+                KnowledgeChunk(
+                    document_id=d.id,
+                    tenant_id=tenant_id,
+                    chunk_index=i,
+                    text=t,
+                    embedding=v,
+                    embedding_model=model,
+                )
+                for i, (t, v) in enumerate(chunks)
+            )
             return d.id, True
 
-    async def add_incidents(self, tenant_id: str, items: list[tuple[HistoricalIncidentIn, list[float]]], model: str) -> int:
+    async def add_incidents(
+        self, tenant_id: str, items: list[tuple[HistoricalIncidentIn, list[float]]], model: str
+    ) -> int:
         n = 0
         async with self.db.session() as s:
             for inc, vec in items:
-                row = (await s.execute(select(HistoricalIncident).where(
-                    HistoricalIncident.tenant_id == tenant_id, HistoricalIncident.ref == inc.ref))).scalar_one_or_none()
+                row = (
+                    await s.execute(
+                        select(HistoricalIncident).where(
+                            HistoricalIncident.tenant_id == tenant_id, HistoricalIncident.ref == inc.ref
+                        )
+                    )
+                ).scalar_one_or_none()
                 if row is None:
                     row = HistoricalIncident(tenant_id=tenant_id, ref=inc.ref)
                     s.add(row)
@@ -166,24 +250,53 @@ class SqlKnowledgeStore:
         return n
 
     async def chunk_rows(self, tenant_id: str, model: str, include_admin: bool) -> list[_Row]:
-        stmt = (select(KnowledgeChunk, KnowledgeDocument).join(KnowledgeDocument, KnowledgeChunk.document_id == KnowledgeDocument.id)
-                .where(KnowledgeChunk.tenant_id == tenant_id, KnowledgeChunk.embedding_model == model))
+        stmt = (
+            select(KnowledgeChunk, KnowledgeDocument)
+            .join(KnowledgeDocument, KnowledgeChunk.document_id == KnowledgeDocument.id)
+            .where(KnowledgeChunk.tenant_id == tenant_id, KnowledgeChunk.embedding_model == model)
+        )
         if not include_admin:
             stmt = stmt.where(KnowledgeDocument.visibility == "tenant")
         async with self.db.session() as s:
             rows = (await s.execute(stmt.limit(20000))).all()
-        return [_Row(c.id, tenant_id, c.text, c.embedding, {"document_id": d.id, "title": d.title, "doc_type": d.doc_type,
-                                                             "source": d.source, "services": d.services})
-                for c, d in rows]
+        return [
+            _Row(
+                c.id,
+                tenant_id,
+                c.text,
+                c.embedding,
+                {
+                    "document_id": d.id,
+                    "title": d.title,
+                    "doc_type": d.doc_type,
+                    "source": d.source,
+                    "services": d.services,
+                },
+            )
+            for c, d in rows
+        ]
 
     async def incident_rows(self, tenant_id: str, model: str) -> list[_Row]:
-        stmt = select(HistoricalIncident).where(HistoricalIncident.tenant_id == tenant_id,
-                                                HistoricalIncident.embedding_model == model)
+        stmt = select(HistoricalIncident).where(
+            HistoricalIncident.tenant_id == tenant_id, HistoricalIncident.embedding_model == model
+        )
         async with self.db.session() as s:
             rows = (await s.execute(stmt.limit(20000))).scalars().all()
-        return [_Row(r.id, tenant_id, incident_text(r), r.embedding,
-                     {"ref": r.ref, "title": r.title, "category": r.root_cause_category, "resolution": r.resolution})
-                for r in rows]
+        return [
+            _Row(
+                r.id,
+                tenant_id,
+                incident_text(r),
+                r.embedding,
+                {
+                    "ref": r.ref,
+                    "title": r.title,
+                    "category": r.root_cause_category,
+                    "resolution": r.resolution,
+                },
+            )
+            for r in rows
+        ]
 
     async def list_documents(self, tenant_id: str, include_admin: bool) -> list[dict[str, Any]]:
         stmt = select(KnowledgeDocument).where(KnowledgeDocument.tenant_id == tenant_id)
@@ -191,8 +304,18 @@ class SqlKnowledgeStore:
             stmt = stmt.where(KnowledgeDocument.visibility == "tenant")
         async with self.db.session() as s:
             rows = (await s.execute(stmt.order_by(KnowledgeDocument.created_at.desc()))).scalars().all()
-        return [{"id": d.id, "title": d.title, "doc_type": d.doc_type, "source": d.source, "services": d.services,
-                 "tags": d.tags, "created_at": d.created_at.isoformat()} for d in rows]
+        return [
+            {
+                "id": d.id,
+                "title": d.title,
+                "doc_type": d.doc_type,
+                "source": d.source,
+                "services": d.services,
+                "tags": d.tags,
+                "created_at": d.created_at.isoformat(),
+            }
+            for d in rows
+        ]
 
 
 class MemoryKnowledgeStore:
@@ -201,36 +324,71 @@ class MemoryKnowledgeStore:
         self.chunks: list[_Row] = []
         self.incidents: dict[tuple[str, str], _Row] = {}
 
-    async def add_document(self, tenant_id: str, doc: dict[str, Any], chunks: list[tuple[str, list[float]]],
-                           model: str) -> tuple[str, bool]:
+    async def add_document(
+        self, tenant_id: str, doc: dict[str, Any], chunks: list[tuple[str, list[float]]], model: str
+    ) -> tuple[str, bool]:
         for did, d in self.docs.items():
             if d["tenant_id"] == tenant_id and d["checksum"] == doc["checksum"]:
                 return did, False
         did = hashlib.sha1(f"{tenant_id}{doc['checksum']}".encode(), usedforsecurity=False).hexdigest()[:32]
         self.docs[did] = {**doc, "tenant_id": tenant_id, "id": did}
         for i, (t, v) in enumerate(chunks):
-            self.chunks.append(_Row(f"{did}-{i}", tenant_id, t, v, {"document_id": did, "title": doc["title"],
-                                                                  "doc_type": doc["doc_type"], "source": doc["source"],
-                                                                  "services": doc["services"], "model": model,
-                                                                  "visibility": doc["visibility"]}))
+            self.chunks.append(
+                _Row(
+                    f"{did}-{i}",
+                    tenant_id,
+                    t,
+                    v,
+                    {
+                        "document_id": did,
+                        "title": doc["title"],
+                        "doc_type": doc["doc_type"],
+                        "source": doc["source"],
+                        "services": doc["services"],
+                        "model": model,
+                        "visibility": doc["visibility"],
+                    },
+                )
+            )
         return did, True
 
-    async def add_incidents(self, tenant_id: str, items: list[tuple[HistoricalIncidentIn, list[float]]], model: str) -> int:
+    async def add_incidents(
+        self, tenant_id: str, items: list[tuple[HistoricalIncidentIn, list[float]]], model: str
+    ) -> int:
         n = 0
         for inc, vec in items:
             key = (tenant_id, inc.ref)
             n += key not in self.incidents
-            self.incidents[key] = _Row(inc.ref, tenant_id, incident_text(inc), vec,
-                                       {"ref": inc.ref, "title": inc.title, "category": inc.root_cause_category,
-                                        "resolution": inc.resolution, "model": model})
+            self.incidents[key] = _Row(
+                inc.ref,
+                tenant_id,
+                incident_text(inc),
+                vec,
+                {
+                    "ref": inc.ref,
+                    "title": inc.title,
+                    "category": inc.root_cause_category,
+                    "resolution": inc.resolution,
+                    "model": model,
+                },
+            )
         return n
 
     async def chunk_rows(self, tenant_id: str, model: str, include_admin: bool) -> list[_Row]:
-        return [r for r in self.chunks if r.tenant_id == tenant_id and r.meta["model"] == model
-                and (include_admin or r.meta["visibility"] == "tenant")]
+        return [
+            r
+            for r in self.chunks
+            if r.tenant_id == tenant_id
+            and r.meta["model"] == model
+            and (include_admin or r.meta["visibility"] == "tenant")
+        ]
 
     async def incident_rows(self, tenant_id: str, model: str) -> list[_Row]:
         return [r for (t, _), r in self.incidents.items() if t == tenant_id and r.meta["model"] == model]
 
     async def list_documents(self, tenant_id: str, include_admin: bool) -> list[dict[str, Any]]:
-        return [{k: v for k, v in d.items() if k != "checksum"} for d in self.docs.values() if d["tenant_id"] == tenant_id]
+        return [
+            {k: v for k, v in d.items() if k != "checksum"}
+            for d in self.docs.values()
+            if d["tenant_id"] == tenant_id
+        ]

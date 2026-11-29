@@ -41,7 +41,9 @@ def opensearch_hit_to_event(hit: dict[str, Any]) -> CanonicalEvent:
         host=_first(src, "host", "host.name", "resource.host.name"),
         service=_first(src, "service", "service.name", "resource.service.name", "resource.service@name"),
         severity=Severity.parse(sev) if isinstance(sev, str | int) else None,
-        event_type=EventType(src["event_type"]) if src.get("event_type") in EventType._value2member_map_ else EventType.LOG,
+        event_type=EventType(src["event_type"])
+        if src.get("event_type") in EventType._value2member_map_
+        else EventType.LOG,
         message=str(_first(src, "message", "body", "log") or ""),
         trace_id=_first(src, "trace_id", "traceId"),
         span_id=_first(src, "span_id", "spanId"),
@@ -54,8 +56,15 @@ def opensearch_hit_to_event(hit: dict[str, Any]) -> CanonicalEvent:
 
 
 class OpenSearchLogStore:
-    def __init__(self, url: str, index: str, username: str | None = None, password: str | None = None,
-                 client: httpx.AsyncClient | None = None, timeout: float = 15.0) -> None:
+    def __init__(
+        self,
+        url: str,
+        index: str,
+        username: str | None = None,
+        password: str | None = None,
+        client: httpx.AsyncClient | None = None,
+        timeout: float = 15.0,
+    ) -> None:
         auth = (username, password) if username and password else None
         self.index = index
         self.client = client or httpx.AsyncClient(base_url=url, auth=auth, timeout=timeout)
@@ -78,7 +87,11 @@ class OpenSearchLogStore:
         if q.text:
             # match query: text is treated as data, never as query_string syntax
             must.append({"match": {"message": {"query": q.text, "operator": "and"}}})
-        return {"size": q.limit, "sort": [{"@timestamp": "asc"}], "query": {"bool": {"filter": filters, "must": must}}}
+        return {
+            "size": q.limit,
+            "sort": [{"@timestamp": "asc"}],
+            "query": {"bool": {"filter": filters, "must": must}},
+        }
 
     async def search_logs(self, query: LogQuery) -> list[CanonicalEvent]:
         resp = await self.client.post(f"/{self.index}/_search", json=self.build_query(query))
@@ -109,8 +122,14 @@ def _safe_label(value: str) -> str:
 
 
 class PrometheusMetricStore:
-    def __init__(self, url: str, promql: dict[str, str] | None = None, client: httpx.AsyncClient | None = None,
-                 step_seconds: int = 30, timeout: float = 15.0) -> None:
+    def __init__(
+        self,
+        url: str,
+        promql: dict[str, str] | None = None,
+        client: httpx.AsyncClient | None = None,
+        step_seconds: int = 30,
+        timeout: float = 15.0,
+    ) -> None:
         self.promql = promql or DEFAULT_PROMQL
         self.step = step_seconds
         self.client = client or httpx.AsyncClient(base_url=url, timeout=timeout)
@@ -136,8 +155,15 @@ class PrometheusMetricStore:
                     continue
                 if v != v:  # NaN
                     continue
-                points.append(MetricPoint(name=name, timestamp=datetime.fromtimestamp(float(ts), UTC), value=v,
-                                          service=service, labels=series.get("metric", {})))
+                points.append(
+                    MetricPoint(
+                        name=name,
+                        timestamp=datetime.fromtimestamp(float(ts), UTC),
+                        value=v,
+                        service=service,
+                        labels=series.get("metric", {}),
+                    )
+                )
         return points
 
     async def list_series(
@@ -178,23 +204,33 @@ def otlp_to_spans(payload: dict[str, Any]) -> list[Span]:
         for scope in batch.get("scopeSpans") or batch.get("instrumentationLibrarySpans") or []:
             for s in scope.get("spans", []):
                 code = (s.get("status") or {}).get("code")
-                status = SpanStatus.ERROR if code in (2, "STATUS_CODE_ERROR") else (
-                    SpanStatus.OK if code in (1, "STATUS_CODE_OK") else SpanStatus.UNSET)
-                spans.append(Span(
-                    trace_id=_otlp_id(s.get("traceId")) or "", span_id=_otlp_id(s.get("spanId")) or "",
-                    parent_span_id=_otlp_id(s.get("parentSpanId")), service=service, name=s.get("name", ""),
-                    start=datetime.fromtimestamp(int(s["startTimeUnixNano"]) / 1e9, UTC),
-                    end=datetime.fromtimestamp(int(s["endTimeUnixNano"]) / 1e9, UTC),
-                    status=status, status_message=(s.get("status") or {}).get("message"),
-                    peer_service=_otlp_attr(s.get("attributes", []), "peer.service")
-                    or _otlp_attr(s.get("attributes", []), "db.system"),
-                ))
+                status = (
+                    SpanStatus.ERROR
+                    if code in (2, "STATUS_CODE_ERROR")
+                    else (SpanStatus.OK if code in (1, "STATUS_CODE_OK") else SpanStatus.UNSET)
+                )
+                spans.append(
+                    Span(
+                        trace_id=_otlp_id(s.get("traceId")) or "",
+                        span_id=_otlp_id(s.get("spanId")) or "",
+                        parent_span_id=_otlp_id(s.get("parentSpanId")),
+                        service=service,
+                        name=s.get("name", ""),
+                        start=datetime.fromtimestamp(int(s["startTimeUnixNano"]) / 1e9, UTC),
+                        end=datetime.fromtimestamp(int(s["endTimeUnixNano"]) / 1e9, UTC),
+                        status=status,
+                        status_message=(s.get("status") or {}).get("message"),
+                        peer_service=_otlp_attr(s.get("attributes", []), "peer.service")
+                        or _otlp_attr(s.get("attributes", []), "db.system"),
+                    )
+                )
     return spans
 
 
 class TempoTraceStore:
-    def __init__(self, url: str, client: httpx.AsyncClient | None = None, timeout: float = 15.0,
-                 max_traces: int = 20) -> None:
+    def __init__(
+        self, url: str, client: httpx.AsyncClient | None = None, timeout: float = 15.0, max_traces: int = 20
+    ) -> None:
         self.client = client or httpx.AsyncClient(base_url=url, timeout=timeout)
         self.max_traces = max_traces
 
@@ -208,8 +244,13 @@ class TempoTraceStore:
         return otlp_to_spans(resp.json())
 
     async def find_spans(
-        self, tenant_id: str, start: datetime, end: datetime, service: str | None = None,
-        errors_only: bool = False, limit: int = 2000,
+        self,
+        tenant_id: str,
+        start: datetime,
+        end: datetime,
+        service: str | None = None,
+        errors_only: bool = False,
+        limit: int = 2000,
     ) -> list[Span]:
         conds = []
         if service:
@@ -217,8 +258,15 @@ class TempoTraceStore:
         if errors_only:
             conds.append("status = error")
         traceql = "{ " + " && ".join(conds) + " }" if conds else "{}"
-        resp = await self.client.get("/api/search", params={
-            "q": traceql, "start": int(start.timestamp()), "end": int(end.timestamp()), "limit": self.max_traces})
+        resp = await self.client.get(
+            "/api/search",
+            params={
+                "q": traceql,
+                "start": int(start.timestamp()),
+                "end": int(end.timestamp()),
+                "limit": self.max_traces,
+            },
+        )
         resp.raise_for_status()
         spans: list[Span] = []
         for t in resp.json().get("traces", [])[: self.max_traces]:

@@ -15,7 +15,11 @@ from nexus.config import Settings, TelemetryBackend
 from nexus.domain.ports import TelemetryGateway
 from nexus.infrastructure.db.audit import DbAudit
 from nexus.infrastructure.db.session import Database
-from nexus.infrastructure.telemetry.live_stores import OpenSearchLogStore, PrometheusMetricStore, TempoTraceStore
+from nexus.infrastructure.telemetry.live_stores import (
+    OpenSearchLogStore,
+    PrometheusMetricStore,
+    TempoTraceStore,
+)
 from nexus.infrastructure.telemetry.sql_store import SqlTelemetryStore
 from nexus.knowledge.base import KnowledgeBase, SqlKnowledgeStore
 from nexus.providers.registry import ModelRegistry
@@ -86,7 +90,9 @@ def _gateway(settings: Settings, store: SqlTelemetryStore) -> TelemetryGateway:
     traces: Any = store
     if settings.opensearch_url:
         pw = settings.opensearch_password.get_secret_value() if settings.opensearch_password else None
-        logs = OpenSearchLogStore(settings.opensearch_url, settings.opensearch_index, settings.opensearch_username, pw)
+        logs = OpenSearchLogStore(
+            settings.opensearch_url, settings.opensearch_index, settings.opensearch_username, pw
+        )
     if settings.prometheus_url:
         metrics = PrometheusMetricStore(settings.prometheus_url)
     if settings.tempo_url:
@@ -108,9 +114,16 @@ async def build_container(settings: Settings, create_tables: bool | None = None)
     if settings.remediation_executor == "docker":
         executor = DockerExecutor(settings.docker_allowed_containers)
     checkpointer = await _checkpointer(settings, stack)
-    engine = InvestigationEngine(settings, gateway, knowledge, models, audit=audit, executor=executor,
-                                 checkpointer=checkpointer,
-                                 static_topology=load_topology(settings.static_topology))
+    engine = InvestigationEngine(
+        settings,
+        gateway,
+        knowledge,
+        models,
+        audit=audit,
+        executor=executor,
+        checkpointer=checkpointer,
+        static_topology=load_topology(settings.static_topology),
+    )
     redis = None
     if settings.redis_url:
         import redis.asyncio as aioredis

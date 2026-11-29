@@ -14,12 +14,26 @@ class DbAudit:
         self.db = db
         self.redactor = Redactor()
 
-    async def record(self, tenant_id: str | None, actor: str, action: str, resource: str | None, outcome: str,
-                     details: dict[str, Any]) -> None:
+    async def record(
+        self,
+        tenant_id: str | None,
+        actor: str,
+        action: str,
+        resource: str | None,
+        outcome: str,
+        details: dict[str, Any],
+    ) -> None:
         async with self.db.session() as s:
-            s.add(AuditLog(tenant_id=tenant_id, actor=actor[:100], action=action[:100],
-                           resource=(resource or "")[:200] or None, outcome=outcome[:20],
-                           details=self.redactor.obj(_jsonable(details))))
+            s.add(
+                AuditLog(
+                    tenant_id=tenant_id,
+                    actor=actor[:100],
+                    action=action[:100],
+                    resource=(resource or "")[:200] or None,
+                    outcome=outcome[:20],
+                    details=self.redactor.obj(_jsonable(details)),
+                )
+            )
 
 
 def _jsonable(v: Any) -> Any:

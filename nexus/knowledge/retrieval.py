@@ -8,8 +8,37 @@ from collections import Counter
 from collections.abc import Sequence
 
 _WORD = re.compile(r"[a-z0-9_]+")
-_STOP = {"the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "is", "are", "was", "with", "by", "at", "be",
-         "this", "that", "it", "as", "from", "if", "when", "then", "not", "no", "can", "will"}
+_STOP = {
+    "the",
+    "a",
+    "an",
+    "and",
+    "or",
+    "of",
+    "to",
+    "in",
+    "on",
+    "for",
+    "is",
+    "are",
+    "was",
+    "with",
+    "by",
+    "at",
+    "be",
+    "this",
+    "that",
+    "it",
+    "as",
+    "from",
+    "if",
+    "when",
+    "then",
+    "not",
+    "no",
+    "can",
+    "will",
+}
 
 
 def tokenize(text: str) -> list[str]:
@@ -29,7 +58,7 @@ def chunk_text(text: str, max_chars: int = 1200, overlap: int = 150) -> list[str
             chunks.append(cur)
         while len(b) > max_chars:
             chunks.append(b[:max_chars])
-            b = b[max_chars - overlap:]
+            b = b[max_chars - overlap :]
         cur = (chunks[-1][-overlap:] + "\n\n" + b) if chunks and overlap else b
     if cur:
         chunks.append(cur)

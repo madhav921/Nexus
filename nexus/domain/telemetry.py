@@ -113,8 +113,20 @@ class CanonicalEvent(BaseModel):
 
     def fingerprint(self) -> str:
         payload = json.dumps(
-            [self.timestamp.isoformat(), self.source, self.host, self.service, self.message, self.trace_id,
-             self.span_id, self.src_ip, self.dst_ip, self.src_port, self.dst_port, self.raw_ref],
+            [
+                self.timestamp.isoformat(),
+                self.source,
+                self.host,
+                self.service,
+                self.message,
+                self.trace_id,
+                self.span_id,
+                self.src_ip,
+                self.dst_ip,
+                self.src_port,
+                self.dst_port,
+                self.raw_ref,
+            ],
             default=str,
         )
         return "evt_" + hashlib.sha256(payload.encode()).hexdigest()[:24]

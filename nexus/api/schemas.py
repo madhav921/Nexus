@@ -35,7 +35,7 @@ class RefreshIn(BaseModel):
 class TokenOut(BaseModel):
     access_token: str
     refresh_token: str
-    token_type: str = "bearer"
+    token_type: str = "bearer"  # noqa: S105
     expires_in: int
 
 
@@ -162,8 +162,8 @@ class HistoricalImportIn(BaseModel):
 
 
 class EvaluationIn(BaseModel):
-    tiers: list[Literal["standard", "hard", "control"]] = Field(default_factory=lambda: ["standard", "hard", "control"])
-    approaches: list[Literal["direct_log", "rag", "nexus"]] = Field(default_factory=lambda: ["direct_log", "rag", "nexus"])
+    tiers: list[Literal["standard", "hard", "control"]] = Field(default=["standard", "hard", "control"])
+    approaches: list[Literal["direct_log", "rag", "nexus"]] = Field(default=["direct_log", "rag", "nexus"])
     limit: int | None = Field(default=None, ge=1, le=500)
 
 

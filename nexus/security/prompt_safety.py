@@ -38,5 +38,5 @@ def wrap_untrusted(label: str, payload: Any, max_chars: int = 12000) -> str:
         body = body[:max_chars] + " …[truncated]"
     nonce = secrets.token_hex(4)
     body = body.replace("</untrusted-data", "</untrusted_data")
-    flagged = " injection-suspected=\"true\"" if flag_injection(body) else ""
+    flagged = ' injection-suspected="true"' if flag_injection(body) else ""
     return f'<untrusted-data label="{label}" id="{nonce}"{flagged}>\n{body}\n</untrusted-data id="{nonce}">'

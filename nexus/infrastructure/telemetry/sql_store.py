@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, distinct, or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -124,8 +124,14 @@ class SqlTelemetryStore:
         async with self.db.session() as s:
             rows = (await s.execute(stmt)).scalars().all()
         return [
-            MetricPoint(name=r.name, timestamp=r.timestamp, value=r.value, service=r.service, host=r.host,
-                        labels=r.labels or {})
+            MetricPoint(
+                name=r.name,
+                timestamp=r.timestamp,
+                value=r.value,
+                service=r.service,
+                host=r.host,
+                labels=r.labels or {},
+            )
             for r in rows
         ]
 
@@ -136,7 +142,7 @@ class SqlTelemetryStore:
         conds = [m.tenant_id == tenant_id, m.timestamp >= start, m.timestamp <= end]
         if service:
             conds.append(m.service == service)
-        stmt = select(distinct(m.name), m.service).where(and_(*conds))
+        stmt = select(m.name, m.service).where(and_(*conds)).distinct()
         async with self.db.session() as s:
             return [(r[0], r[1]) for r in (await s.execute(stmt)).all()]
 
@@ -177,9 +183,16 @@ class SqlTelemetryStore:
             rows = (await s.execute(select(c).where(and_(*conds)).order_by(c.timestamp))).scalars().all()
         return [
             ChangeEvent(
-                change_id=r.change_id, timestamp=r.timestamp, kind=ChangeKind(r.kind), service=r.service,
-                description=r.description, version=r.version, previous_version=r.previous_version,
-                author=r.author, commit_sha=r.commit_sha, attributes=r.attributes or {},
+                change_id=r.change_id,
+                timestamp=r.timestamp,
+                kind=ChangeKind(r.kind),
+                service=r.service,
+                description=r.description,
+                version=r.version,
+                previous_version=r.previous_version,
+                author=r.author,
+                commit_sha=r.commit_sha,
+                attributes=r.attributes or {},
             )
             for r in rows
         ]
@@ -187,19 +200,44 @@ class SqlTelemetryStore:
 
 def _event_from_row(r: TelemetryEventRecord) -> CanonicalEvent:
     return CanonicalEvent(
-        event_id=r.event_id, timestamp=r.timestamp, source=r.source, environment=r.environment, host=r.host,
-        service=r.service, severity=Severity.parse(r.severity) if r.severity is not None else None,
-        event_type=EventType(r.event_type), message=r.message, template=r.template, template_id=r.template_id,
-        trace_id=r.trace_id, span_id=r.span_id, request_id=r.request_id, error_code=r.error_code,
-        src_ip=r.src_ip, dst_ip=r.dst_ip, src_port=r.src_port, dst_port=r.dst_port,
-        community_id=r.community_id, attributes=r.attributes or {}, raw_ref=r.raw_ref,
-        provenance=DatasetProvenance(**r.provenance) if r.provenance else None, anomaly_label=r.anomaly_label,
+        event_id=r.event_id,
+        timestamp=r.timestamp,
+        source=r.source,
+        environment=r.environment,
+        host=r.host,
+        service=r.service,
+        severity=Severity.parse(r.severity) if r.severity is not None else None,
+        event_type=EventType(r.event_type),
+        message=r.message,
+        template=r.template,
+        template_id=r.template_id,
+        trace_id=r.trace_id,
+        span_id=r.span_id,
+        request_id=r.request_id,
+        error_code=r.error_code,
+        src_ip=r.src_ip,
+        dst_ip=r.dst_ip,
+        src_port=r.src_port,
+        dst_port=r.dst_port,
+        community_id=r.community_id,
+        attributes=r.attributes or {},
+        raw_ref=r.raw_ref,
+        provenance=DatasetProvenance(**r.provenance) if r.provenance else None,
+        anomaly_label=r.anomaly_label,
     )
 
 
 def _span_from_row(r: SpanRecord) -> Span:
     return Span(
-        trace_id=r.trace_id, span_id=r.span_id, parent_span_id=r.parent_span_id, service=r.service,
-        name=r.name, start=r.start, end=r.end, status=SpanStatus(r.status), status_message=r.status_message,
-        peer_service=r.peer_service, attributes=r.attributes or {},
+        trace_id=r.trace_id,
+        span_id=r.span_id,
+        parent_span_id=r.parent_span_id,
+        service=r.service,
+        name=r.name,
+        start=r.start,
+        end=r.end,
+        status=SpanStatus(r.status),
+        status_message=r.status_message,
+        peer_service=r.peer_service,
+        attributes=r.attributes or {},
     )

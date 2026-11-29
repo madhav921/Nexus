@@ -32,12 +32,19 @@ def _plan(state: InvestigationState) -> InvestigationPlan:
 
 
 def _win(p: InvestigationPlan) -> dict[str, datetime]:
-    return {"start": p.window_start, "end": p.window_end, "baseline_start": p.baseline_start, "baseline_end": p.baseline_end}
+    return {
+        "start": p.window_start,
+        "end": p.window_end,
+        "baseline_start": p.baseline_start,
+        "baseline_end": p.baseline_end,
+    }
 
 
 async def logs_agent(state: InvestigationState, rt: InvestigationRuntime) -> list[TelemetryEvidence]:
     p = _plan(state)
-    out = await rt.tool("get_log_patterns", {**_win(p), "min_severity": int(Severity.WARNING), "top": 40}, "logs")
+    out = await rt.tool(
+        "get_log_patterns", {**_win(p), "min_severity": int(Severity.WARNING), "top": 40}, "logs"
+    )
     assert isinstance(out, LogPatternsOut)
     evidence = []
     for pat in out.patterns:
@@ -51,17 +58,32 @@ async def logs_agent(state: InvestigationState, rt: InvestigationRuntime) -> lis
                 tags.append("log:novel")
             if pat.max_severity >= Severity.ERROR:
                 tags.append("log:error_spike")
-            data: dict[str, Any] = {"template": pat.template, "count": count, "baseline_count": pat.baseline_count,
-                                    "rate_ratio": pat.rate_ratio, "novel": pat.novel}
+            data: dict[str, Any] = {
+                "template": pat.template,
+                "count": count,
+                "baseline_count": pat.baseline_count,
+                "rate_ratio": pat.rate_ratio,
+                "novel": pat.novel,
+            }
             if pat.dependency and pat.dependency != svc:
                 data["dependency"] = pat.dependency
-            evidence.append(TelemetryEvidence(
-                key=f"{pat.template_id}|{svc}",
-                signal=EvidenceSignal.LOG, agent="logs", service=svc, timestamp=pat.first_seen, tags=tags,
-                summary=(f"{count}× '{pat.template[:160]}' in {svc} "
-                         f"({'new pattern' if pat.novel else f'{pat.rate_ratio}× baseline rate'})"),
-                references=pat.sample_event_ids, data=data, score=min(pat.rate_ratio, 50) / 10,
-            ))
+            evidence.append(
+                TelemetryEvidence(
+                    key=f"{pat.template_id}|{svc}",
+                    signal=EvidenceSignal.LOG,
+                    agent="logs",
+                    service=svc,
+                    timestamp=pat.first_seen,
+                    tags=tags,
+                    summary=(
+                        f"{count}× '{pat.template[:160]}' in {svc} "
+                        f"({'new pattern' if pat.novel else f'{pat.rate_ratio}× baseline rate'})"
+                    ),
+                    references=pat.sample_event_ids,
+                    data=data,
+                    score=min(pat.rate_ratio, 50) / 10,
+                )
+            )
     return evidence[: rt.settings.max_evidence_items_per_agent * 2]
 
 
@@ -72,31 +94,58 @@ async def metrics_agent(state: InvestigationState, rt: InvestigationRuntime) -> 
     expanded = set(scope)
     for s in scope:
         expanded |= set(topo.get(s, []))
-    out = await rt.tool("get_metric_anomalies", {**_win(p), "services": sorted(expanded)[:50] or None}, "metrics")
+    out = await rt.tool(
+        "get_metric_anomalies", {**_win(p), "services": sorted(expanded)[:50] or None}, "metrics"
+    )
     assert isinstance(out, MetricAnomaliesOut)
     evidence = []
     for c in out.checks:
-        selector = f"metric:{c.name}{{service={c.service}}}[{p.window_start.isoformat()},{p.window_end.isoformat()}]"
+        selector = (
+            f"metric:{c.name}{{service={c.service}}}[{p.window_start.isoformat()},{p.window_end.isoformat()}]"
+        )
         if c.anomalous:
             tags = [f"metric:{c.name}:anomalous"]
             if c.threshold_breach:
                 tags.append(f"metric:{c.name}:threshold")
             if (c.trend_r2 or 0) >= 0.85 and (c.trend_slope_per_min or 0) > 0 and c.direction == "up":
                 tags.append(f"metric:{c.name}:trend_up")
-            evidence.append(TelemetryEvidence(
-                key=f"{c.name}|{c.service}",
-                signal=EvidenceSignal.METRIC, agent="metrics", service=c.service, timestamp=c.onset, tags=tags,
-                summary=(f"{c.name} on {c.service}: baseline {c.baseline_mean} → incident mean {c.incident_mean} "
-                         f"(max {c.incident_max}, robust z={c.robust_z}"
-                         + (f", trend {c.trend_slope_per_min}/min R²={c.trend_r2}" if "trend_up" in tags[-1] else "")
-                         + (", threshold breached" if c.threshold_breach else "") + ")"),
-                references=[selector], data=c.model_dump(mode="json"), score=c.score))
+            evidence.append(
+                TelemetryEvidence(
+                    key=f"{c.name}|{c.service}",
+                    signal=EvidenceSignal.METRIC,
+                    agent="metrics",
+                    service=c.service,
+                    timestamp=c.onset,
+                    tags=tags,
+                    summary=(
+                        f"{c.name} on {c.service}: baseline {c.baseline_mean} → incident mean {c.incident_mean} "
+                        f"(max {c.incident_max}, robust z={c.robust_z}"
+                        + (
+                            f", trend {c.trend_slope_per_min}/min R²={c.trend_r2}"
+                            if "trend_up" in tags[-1]
+                            else ""
+                        )
+                        + (", threshold breached" if c.threshold_breach else "")
+                        + ")"
+                    ),
+                    references=[selector],
+                    data=c.model_dump(mode="json"),
+                    score=c.score,
+                )
+            )
         else:
-            evidence.append(TelemetryEvidence(
-                key=f"{c.name}|{c.service}",
-                signal=EvidenceSignal.METRIC, agent="metrics", service=c.service, tags=[f"metric:{c.name}:normal"],
-                summary=f"{c.name} on {c.service} within baseline (mean {c.incident_mean} vs {c.baseline_mean})",
-                references=[selector], data=c.model_dump(mode="json")))
+            evidence.append(
+                TelemetryEvidence(
+                    key=f"{c.name}|{c.service}",
+                    signal=EvidenceSignal.METRIC,
+                    agent="metrics",
+                    service=c.service,
+                    tags=[f"metric:{c.name}:normal"],
+                    summary=f"{c.name} on {c.service} within baseline (mean {c.incident_mean} vs {c.baseline_mean})",
+                    references=[selector],
+                    data=c.model_dump(mode="json"),
+                )
+            )
     return evidence
 
 
@@ -111,22 +160,38 @@ async def traces_agent(state: InvestigationState, rt: InvestigationRuntime) -> l
             continue
         msgs = out.origin_messages.get(svc, {})
         paths = [path for path, _ in out.propagation_paths if path and path[-1] == svc][:3]
-        evidence.append(TelemetryEvidence(
-            key=f"origin|{svc}",
-            signal=EvidenceSignal.TRACE, agent="traces", service=svc, tags=["trace:origin"],
-            summary=(f"{n}/{out.failed_traces} failed traces originate in {svc}"
-                     + (f" ('{next(iter(msgs))[:100]}')" if msgs else "")
-                     + (f"; propagation {' → '.join(reversed(paths[0]))}" if paths else "")),
-            references=[f"trace:{t}" for t in out.sample_traces.get(svc, [])],
-            data={"failed_traces": n, "messages": msgs, "paths": paths}, score=round(n / total * 5, 2),
-            kind=FindingKind.DERIVED_CORRELATION))
+        evidence.append(
+            TelemetryEvidence(
+                key=f"origin|{svc}",
+                signal=EvidenceSignal.TRACE,
+                agent="traces",
+                service=svc,
+                tags=["trace:origin"],
+                summary=(
+                    f"{n}/{out.failed_traces} failed traces originate in {svc}"
+                    + (f" ('{next(iter(msgs))[:100]}')" if msgs else "")
+                    + (f"; propagation {' → '.join(reversed(paths[0]))}" if paths else "")
+                ),
+                references=[f"trace:{t}" for t in out.sample_traces.get(svc, [])],
+                data={"failed_traces": n, "messages": msgs, "paths": paths},
+                score=round(n / total * 5, 2),
+                kind=FindingKind.DERIVED_CORRELATION,
+            )
+        )
     for svc, d in out.slow_services.items():
-        evidence.append(TelemetryEvidence(
-            key=f"slow|{svc}",
-            signal=EvidenceSignal.TRACE, agent="traces", service=svc, tags=["trace:slow"],
-            summary=f"{svc} span p95 {d['p95_ms']}ms vs baseline {d['baseline_p95_ms']}ms ({d['ratio']}×)",
-            references=[f"spans:service={svc}[{p.window_start.isoformat()},{p.window_end.isoformat()}]"], data=d,
-            score=min(d["ratio"], 50) / 10))
+        evidence.append(
+            TelemetryEvidence(
+                key=f"slow|{svc}",
+                signal=EvidenceSignal.TRACE,
+                agent="traces",
+                service=svc,
+                tags=["trace:slow"],
+                summary=f"{svc} span p95 {d['p95_ms']}ms vs baseline {d['baseline_p95_ms']}ms ({d['ratio']}×)",
+                references=[f"spans:service={svc}[{p.window_start.isoformat()},{p.window_end.isoformat()}]"],
+                data=d,
+                score=min(d["ratio"], 50) / 10,
+            )
+        )
     # Only the slowest services with no slow dependency are kept as 'trace:slow' origins
     topo = state.get("topology") or {}
     slow = {e.service for e in evidence if "trace:slow" in e.tags}
@@ -141,7 +206,9 @@ async def network_agent(state: InvestigationState, rt: InvestigationRuntime) -> 
     merged: dict[tuple[str, str | None], TelemetryEvidence] = {}
     for tool in ("query_zeek_events", "query_suricata_alerts"):
         try:
-            out = await rt.tool(tool, {"start": p.window_start, "end": p.window_end, "limit": 20000}, "network")
+            out = await rt.tool(
+                tool, {"start": p.window_start, "end": p.window_end, "limit": 20000}, "network"
+            )
         except ToolError:
             continue
         assert isinstance(out, NetworkQueryOut)
@@ -158,10 +225,17 @@ async def network_agent(state: InvestigationState, rt: InvestigationRuntime) -> 
                 continue
             merged[key] = TelemetryEvidence(
                 key=f"{f.kind}|{f.src}",
-                signal=EvidenceSignal.NETWORK, agent="network", host=f.src, timestamp=f.first_seen, tags=tags,
+                signal=EvidenceSignal.NETWORK,
+                agent="network",
+                host=f.src,
+                timestamp=f.first_seen,
+                tags=tags,
                 kind=FindingKind.OBSERVED_FACT if f.confirmed else FindingKind.DERIVED_CORRELATION,
                 summary=("CONFIRMED IDS alert: " if f.confirmed else "Heuristic indicator: ") + f.summary,
-                references=f.event_ids, data={**f.data, "dst": f.dst, "sensors": [tool]}, score=f.score)
+                references=f.event_ids,
+                data={**f.data, "dst": f.dst, "sensors": [tool]},
+                score=f.score,
+            )
     return list(merged.values())
 
 
@@ -172,17 +246,30 @@ async def changes_agent(state: InvestigationState, rt: InvestigationRuntime) -> 
     return [
         TelemetryEvidence(
             key=c.change_id,
-            signal=EvidenceSignal.CHANGE, agent="changes", service=c.service, timestamp=c.timestamp,
+            signal=EvidenceSignal.CHANGE,
+            agent="changes",
+            service=c.service,
+            timestamp=c.timestamp,
             tags=[f"change:{c.kind.value}"],
-            summary=(f"{c.kind.value} at {c.timestamp.isoformat()} on {c.service or 'unknown service'}: {c.description}"
-                     + (f" ({c.previous_version} → {c.version})" if c.version else "")),
-            references=[f"change:{c.change_id}"], data=c.model_dump(mode="json"), kind=FindingKind.OBSERVED_FACT)
+            summary=(
+                f"{c.kind.value} at {c.timestamp.isoformat()} on {c.service or 'unknown service'}: {c.description}"
+                + (f" ({c.previous_version} → {c.version})" if c.version else "")
+            ),
+            references=[f"change:{c.change_id}"],
+            data=c.model_dump(mode="json"),
+            kind=FindingKind.OBSERVED_FACT,
+        )
         for c in out.changes
     ]
 
 
-SPECIALISTS = {"logs": logs_agent, "metrics": metrics_agent, "traces": traces_agent, "network": network_agent,
-               "changes": changes_agent}
+SPECIALISTS = {
+    "logs": logs_agent,
+    "metrics": metrics_agent,
+    "traces": traces_agent,
+    "network": network_agent,
+    "changes": changes_agent,
+}
 
 
 async def run_specialist(name: str, state: InvestigationState, rt: InvestigationRuntime) -> dict[str, Any]:
@@ -192,10 +279,21 @@ async def run_specialist(name: str, state: InvestigationState, rt: Investigation
     try:
         items = await SPECIALISTS[name](state, rt)
         await rt.progress(name, f"{len(items)} evidence items", {"iteration": it})
-        return {"evidence": ev_dump(items), "agent_reports": [{
-            "agent": name, "iteration": it, "status": "ok", "evidence_count": len(items),
-            "tool_calls": rt.tool_ctx.budget.calls - calls_before}]}
+        return {
+            "evidence": ev_dump(items),
+            "agent_reports": [
+                {
+                    "agent": name,
+                    "iteration": it,
+                    "status": "ok",
+                    "evidence_count": len(items),
+                    "tool_calls": rt.tool_ctx.budget.calls - calls_before,
+                }
+            ],
+        }
     except Exception as exc:
         await rt.progress(name, f"failed: {exc}", {"iteration": it})
-        return {"errors": [f"{name}: {type(exc).__name__}: {exc}"[:500]], "agent_reports": [{
-            "agent": name, "iteration": it, "status": "failed", "error": str(exc)[:300]}]}
+        return {
+            "errors": [f"{name}: {type(exc).__name__}: {exc}"[:500]],
+            "agent_reports": [{"agent": name, "iteration": it, "status": "failed", "error": str(exc)[:300]}],
+        }

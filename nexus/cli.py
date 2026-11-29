@@ -39,7 +39,14 @@ def _engine_for_memory(settings: Settings) -> tuple[Any, Any, Any, Any]:
     gw = TelemetryGateway(store, store, store, store)
     models = ModelRegistry(settings)
     kb = KnowledgeBase(MemoryKnowledgeStore(), models.embedder)
-    return InvestigationEngine(settings, gw, kb, models, static_topology=load_topology(settings.static_topology)), store, kb, models
+    return (
+        InvestigationEngine(
+            settings, gw, kb, models, static_topology=load_topology(settings.static_topology)
+        ),
+        store,
+        kb,
+        models,
+    )
 
 
 def _detect_window(events: list[Any]) -> tuple[Any, Any]:
@@ -49,14 +56,19 @@ def _detect_window(events: list[Any]) -> tuple[Any, Any]:
     ts = sorted(e.timestamp for e in events)
     start, end = ts[0], ts[-1]
     span = end - start
-    per_min = Counter(e.timestamp.replace(second=0, microsecond=0) for e in events
-                      if e.severity is not None and e.severity >= Severity.ERROR)
+    per_min = Counter(
+        e.timestamp.replace(second=0, microsecond=0)
+        for e in events
+        if e.severity is not None and e.severity >= Severity.ERROR
+    )
     if per_min and span > timedelta(minutes=10):
         minutes = sorted(per_min)
         counts = [per_min[m] for m in minutes]
         median = sorted(counts)[len(counts) // 2]
         for i, m in enumerate(minutes):
-            if counts[i] >= max(3, 3 * median) and all(per_min.get(m + timedelta(minutes=k), 0) > 0 for k in (1, 2)):
+            if counts[i] >= max(3, 3 * median) and all(
+                per_min.get(m + timedelta(minutes=k), 0) > 0 for k in (1, 2)
+            ):
                 return max(start + span / 3, m - timedelta(minutes=5)), end
     return end - max(span / 4, timedelta(minutes=5)), end
 
@@ -92,10 +104,19 @@ async def cmd_analyze(args: argparse.Namespace) -> int:
         print("no parseable events found", file=sys.stderr)
         return 1
     w0, w1 = _detect_window(events)
-    print(f"ingested {dict(total)}; investigating window {w0.isoformat()} → {w1.isoformat()}", file=sys.stderr)
+    print(
+        f"ingested {dict(total)}; investigating window {w0.isoformat()} → {w1.isoformat()}", file=sys.stderr
+    )
     domain = Domain.SECURITY if args.source in ("zeek", "suricata", "cicids2017") else None
-    inc = IncidentContext(incident_id="local", tenant_id=TENANT, title=args.title, window_start=w0, window_end=w1,
-                          services_hint=[args.service] if args.service else [], domain_hint=domain)
+    inc = IncidentContext(
+        incident_id="local",
+        tenant_id=TENANT,
+        title=args.title,
+        window_start=w0,
+        window_end=w1,
+        services_hint=[args.service] if args.service else [],
+        domain_hint=domain,
+    )
     rt = engine.runtime(TENANT, "cli", "admin", "local")
     out = await engine.start(inc, rt, "local")
     text = report_markdown({**out["report"], "remediation": out.get("remediation")}, out.get("evidence"))
@@ -126,14 +147,25 @@ async def cmd_demo(args: argparse.Namespace) -> int:
     async def progress(stage: str, message: str, payload: dict[str, Any]) -> None:
         print(f"  [{stage}] {message}", file=sys.stderr)
 
-    rt = engine.runtime(TENANT, "demo-cli", "admin", "demo", progress=progress, post_action=post_action,
-                        clock=clock, executor=executor)
+    rt = engine.runtime(
+        TENANT,
+        "demo-cli",
+        "admin",
+        "demo",
+        progress=progress,
+        post_action=post_action,
+        clock=clock,
+        executor=executor,
+    )
     out = await engine.start(prepared.incident, rt, "demo")
     if out.get("__interrupt__"):
         actions = out["remediation"]["actions"]
         print("\nProposed remediation (requires approval):", file=sys.stderr)
         for i, a in enumerate(actions):
-            print(f"  [{i}] {a['action_type']} on {a['target']} (risk {a['risk']}) — {a['expected_result']}", file=sys.stderr)
+            print(
+                f"  [{i}] {a['action_type']} on {a['target']} (risk {a['risk']}) — {a['expected_result']}",
+                file=sys.stderr,
+            )
         choice = args.approve
         if choice is None and sys.stdin.isatty():
             raw = input("Approve which action? index, or 'n' to reject all: ").strip()
@@ -143,15 +175,19 @@ async def cmd_demo(args: argparse.Namespace) -> int:
             decisions[actions[int(choice)]["action_id"]] = "approved"
         out = await engine.resume("demo", rt, {"decisions": decisions})
     print(report_markdown(out["report"], out.get("evidence")))
-    print(f"\nexpected root cause (ground truth): {spec.expected_category} @ {spec.expected_component}", file=sys.stderr)
+    print(
+        f"\nexpected root cause (ground truth): {spec.expected_category} @ {spec.expected_component}",
+        file=sys.stderr,
+    )
     return 0
 
 
 async def cmd_benchmark(args: argparse.Namespace) -> int:
     from nexus.evaluation.benchmark import run_benchmark, write_report
 
-    report = await run_benchmark(get_settings(), tiers=tuple(args.tiers), approaches=tuple(args.approaches),
-                                 limit=args.limit)
+    report = await run_benchmark(
+        get_settings(), tiers=tuple(args.tiers), approaches=tuple(args.approaches), limit=args.limit
+    )
     j, m = write_report(report, args.out)
     print(m.read_text())
     print(f"wrote {j} and {m}", file=sys.stderr)
@@ -201,8 +237,14 @@ async def cmd_import(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
-    uvicorn.run("nexus.api.main:create_app", factory=True, host=args.host, port=args.port, proxy_headers=True,
-                forwarded_allow_ips=os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1"))
+    uvicorn.run(
+        "nexus.api.main:create_app",
+        factory=True,
+        host=args.host,
+        port=args.port,
+        proxy_headers=True,
+        forwarded_allow_ips=os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1"),
+    )
     return 0
 
 
@@ -221,8 +263,11 @@ def main(argv: list[str] | None = None) -> int:
 
     a = sub.add_parser("analyze", help="investigate local log files (no infrastructure needed)")
     a.add_argument("files", nargs="+")
-    a.add_argument("--source", default="generic",
-                   choices=["generic", "opentelemetry", "loghub", "zeek", "suricata", "cicids2017"])
+    a.add_argument(
+        "--source",
+        default="generic",
+        choices=["generic", "opentelemetry", "loghub", "zeek", "suricata", "cicids2017"],
+    )
     a.add_argument("--service")
     a.add_argument("--dataset", help="LogHub dataset name (HDFS, BGL, Spark, Zookeeper)")
     a.add_argument("--title", default="Investigation of local logs")
@@ -234,8 +279,15 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--list", action="store_true")
 
     b = sub.add_parser("benchmark", help="run the evaluation benchmark")
-    b.add_argument("--tiers", nargs="+", default=["standard", "hard", "control"], choices=["standard", "hard", "control"])
-    b.add_argument("--approaches", nargs="+", default=["direct_log", "rag", "nexus"], choices=["direct_log", "rag", "nexus"])
+    b.add_argument(
+        "--tiers", nargs="+", default=["standard", "hard", "control"], choices=["standard", "hard", "control"]
+    )
+    b.add_argument(
+        "--approaches",
+        nargs="+",
+        default=["direct_log", "rag", "nexus"],
+        choices=["direct_log", "rag", "nexus"],
+    )
     b.add_argument("--limit", type=int)
     b.add_argument("--out", default="reports")
 
@@ -245,7 +297,9 @@ def main(argv: list[str] | None = None) -> int:
     ca.add_argument("--seed", action="store_true", help="also load sample runbooks/historical incidents")
 
     im = sub.add_parser("import", help="import a dataset file into the Nexus database")
-    im.add_argument("source", choices=["loghub", "zeek", "suricata", "cicids2017", "generic", "changes", "prometheus"])
+    im.add_argument(
+        "source", choices=["loghub", "zeek", "suricata", "cicids2017", "generic", "changes", "prometheus"]
+    )
     im.add_argument("--file", required=True)
     im.add_argument("--tenant", required=True)
     im.add_argument("--dataset")
@@ -273,8 +327,13 @@ def main(argv: list[str] | None = None) -> int:
         import logging
 
         logging.basicConfig(level=logging.WARNING)
-    handler = {"analyze": cmd_analyze, "demo": cmd_demo, "benchmark": cmd_benchmark, "create-admin": cmd_create_admin,
-               "import": cmd_import}[args.cmd]
+    handler = {
+        "analyze": cmd_analyze,
+        "demo": cmd_demo,
+        "benchmark": cmd_benchmark,
+        "create-admin": cmd_create_admin,
+        "import": cmd_import,
+    }[args.cmd]
     return asyncio.run(handler(args))
 
 

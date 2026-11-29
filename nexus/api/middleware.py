@@ -18,17 +18,30 @@ SECURITY_HEADERS = [
     (b"referrer-policy", b"no-referrer"),
     (b"permissions-policy", b"geolocation=(), camera=(), microphone=()"),
     (b"cross-origin-opener-policy", b"same-origin"),
-    (b"content-security-policy", b"default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"),
+    (
+        b"content-security-policy",
+        b"default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+    ),
     (b"cache-control", b"no-store"),
 ]
 _DOCS_CSP = b"default-src 'self' https://cdn.jsdelivr.net; img-src 'self' data: https://fastapi.tiangolo.com; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net"
 
 
-async def _json(send: Send, status: int, body: dict[str, Any], extra: list[tuple[bytes, bytes]] | None = None) -> None:
+async def _json(
+    send: Send, status: int, body: dict[str, Any], extra: list[tuple[bytes, bytes]] | None = None
+) -> None:
     data = json.dumps(body).encode()
-    await send({"type": "http.response.start", "status": status,
-                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(data)).encode()),
-                            *(extra or [])]})
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(data)).encode()),
+                *(extra or []),
+            ],
+        }
+    )
     await send({"type": "http.response.body", "body": data})
 
 
@@ -71,7 +84,9 @@ class CorrelationAndHeaders:
 class BodySizeLimit:
     """Rejects bodies above a limit using Content-Length and by counting streamed bytes."""
 
-    def __init__(self, app: ASGIApp, max_bytes: int, upload_max_bytes: int, upload_prefixes: tuple[str, ...]) -> None:
+    def __init__(
+        self, app: ASGIApp, max_bytes: int, upload_max_bytes: int, upload_prefixes: tuple[str, ...]
+    ) -> None:
         self.app = app
         self.max = max_bytes
         self.upload_max = upload_max_bytes
@@ -84,7 +99,9 @@ class BodySizeLimit:
         limit = self.upload_max if scope["path"].startswith(self.upload_prefixes) else self.max
         length = dict(scope.get("headers") or []).get(b"content-length")
         if length is not None and length.isdigit() and int(length) > limit:
-            await _json(send, 413, {"error": {"code": "payload_too_large", "message": f"body exceeds {limit} bytes"}})
+            await _json(
+                send, 413, {"error": {"code": "payload_too_large", "message": f"body exceeds {limit} bytes"}}
+            )
             return
         received = 0
 
@@ -100,7 +117,9 @@ class BodySizeLimit:
         try:
             await self.app(scope, limited, send)
         except _TooLarge:
-            await _json(send, 413, {"error": {"code": "payload_too_large", "message": f"body exceeds {limit} bytes"}})
+            await _json(
+                send, 413, {"error": {"code": "payload_too_large", "message": f"body exceeds {limit} bytes"}}
+            )
 
 
 class _TooLarge(Exception):
@@ -110,8 +129,14 @@ class _TooLarge(Exception):
 class RateLimiter:
     """Sliding-window limiter keyed by client IP and route bucket. Uses Redis when available (multi-instance)."""
 
-    def __init__(self, app: ASGIApp, per_minute: int, auth_per_minute: int, redis: Any = None,
-                 trust_proxy: bool = False) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        per_minute: int,
+        auth_per_minute: int,
+        redis: Any = None,
+        trust_proxy: bool = False,
+    ) -> None:
         self.app = app
         self.limits = {"api": per_minute, "auth": auth_per_minute}
         self.redis = redis
@@ -155,7 +180,11 @@ class RateLimiter:
             self.redis = svc.container.redis if svc is not None else None
         bucket = "auth" if path.startswith("/api/v1/auth/") else "api"
         if not await self._hit(f"{bucket}:{self._client(scope)}", self.limits[bucket]):
-            await _json(send, 429, {"error": {"code": "rate_limited", "message": "too many requests"}},
-                        [(b"retry-after", b"60")])
+            await _json(
+                send,
+                429,
+                {"error": {"code": "rate_limited", "message": "too many requests"}},
+                [(b"retry-after", b"60")],
+            )
             return
         await self.app(scope, receive, send)
