@@ -14,7 +14,9 @@ WORKDIR /app
 RUN python -m venv /venv
 COPY pyproject.toml README.md ./
 COPY nexus ./nexus
-RUN /venv/bin/pip install --upgrade pip setuptools && /venv/bin/pip install .
+# pip vendors an old setuptools (pkg_resources, flagged by Trivy); the runtime never needs pip, so drop it
+RUN /venv/bin/pip install --upgrade pip setuptools && /venv/bin/pip install . \
+    && /venv/bin/pip uninstall -y pip
 
 # ---- runtime (non-root)
 FROM python:3.12-slim AS runtime
@@ -22,8 +24,9 @@ ENV PATH=/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 NEXUS_LOG_
 RUN groupadd --system nexus && useradd --system --gid nexus --home /app --shell /usr/sbin/nologin nexus \
     && apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir --upgrade pip setuptools \
-    && rm -f /usr/local/lib/python3.12/ensurepip/_bundled/setuptools-*.whl
+    && pip install --no-cache-dir --upgrade setuptools \
+    && python -m pip uninstall -y pip \
+    && rm -rf /usr/local/lib/python3.12/ensurepip/_bundled
 WORKDIR /app
 COPY --from=builder /venv /venv
 COPY --chown=nexus:nexus nexus ./nexus
