@@ -3,6 +3,9 @@
 Structured incident records are stored separately from document chunks. Retrieval is hybrid
 (semantic cosine + BM25 keyword, fused with RRF) and always returns source attribution.
 Retrieved text is treated as untrusted reference material, never as instructions.
+
+On PostgreSQL the semantic leg runs in SQL (pgvector ``<=>`` cosine distance, HNSW-indexed for common
+dimensions); other stores compute cosine similarity in Python. Keyword scoring (BM25) is always in Python.
 """
 
 from __future__ import annotations
@@ -10,7 +13,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -18,6 +21,7 @@ from sqlalchemy import select
 from nexus.domain.investigation import SimilarIncident
 from nexus.infrastructure.db.models import HistoricalIncident, KnowledgeChunk, KnowledgeDocument
 from nexus.infrastructure.db.session import Database
+from nexus.infrastructure.db.vector_search import cosine_distance
 from nexus.knowledge.retrieval import bm25_scores, chunk_text, cosine, rrf
 from nexus.providers.interfaces import EmbeddingProvider
 
@@ -83,6 +87,20 @@ class KnowledgeStore(Protocol):
     async def chunk_rows(self, tenant_id: str, model: str, include_admin: bool) -> list[_Row]: ...
     async def incident_rows(self, tenant_id: str, model: str) -> list[_Row]: ...
     async def list_documents(self, tenant_id: str, include_admin: bool) -> list[dict[str, Any]]: ...
+    async def semantic_candidates(
+        self,
+        kind: Literal["chunks", "incidents"],
+        tenant_id: str,
+        model: str,
+        query_vector: list[float],
+        limit: int,
+        include_admin: bool = False,
+    ) -> dict[str, float] | None:
+        """Top-``limit`` row ids -> cosine similarity computed by the database, or None if unsupported."""
+        ...
+
+
+SEMANTIC_CANDIDATES = 200
 
 
 class KnowledgeBase:
@@ -127,11 +145,26 @@ class KnowledgeBase:
             tenant_id, list(zip(items, vectors, strict=True)), self.embedder.model_id
         )
 
-    async def _hybrid(self, rows: list[_Row], query: str, k: int) -> list[tuple[_Row, float, float, float]]:
+    async def _hybrid(
+        self,
+        rows: list[_Row],
+        query: str,
+        k: int,
+        kind: Literal["chunks", "incidents"],
+        tenant_id: str,
+        include_admin: bool = False,
+    ) -> list[tuple[_Row, float, float, float]]:
         if not rows:
             return []
         qv = (await self.embedder.embed([query]))[0]
-        sem = [cosine(qv, r.embedding) if r.embedding else 0.0 for r in rows]
+        db_sem = await self.store.semantic_candidates(
+            kind, tenant_id, self.embedder.model_id, qv, max(SEMANTIC_CANDIDATES, k * 20), include_admin
+        )
+        if db_sem is not None:
+            # rows outside the database's top candidates cannot reach the semantic top-50 below
+            sem = [db_sem.get(r.id, 0.0) for r in rows]
+        else:
+            sem = [cosine(qv, r.embedding) if r.embedding else 0.0 for r in rows]
         kw = bm25_scores(query, [r.text for r in rows])
         sem_rank = sorted(range(len(rows)), key=lambda i: -sem[i])[:50]
         kw_rank = [i for i in sorted(range(len(rows)), key=lambda i: -kw[i]) if kw[i] > 0][:50]
@@ -171,14 +204,14 @@ class KnowledgeBase:
                 keyword_score=kw,
                 services=r.meta.get("services") or [],
             )
-            for r, score, s, kw in await self._hybrid(rows, query, k)
+            for r, score, s, kw in await self._hybrid(rows, query, k, "chunks", tenant_id, include_admin)
         ]
 
     async def search_incidents(
         self, tenant_id: str, query: str, k: int = 5, services: list[str] | None = None
     ) -> list[SimilarIncident]:
         rows = await self.store.incident_rows(tenant_id, self.embedder.model_id)
-        results = await self._hybrid(rows, query + " " + " ".join(services or []), k)
+        results = await self._hybrid(rows, query + " " + " ".join(services or []), k, "incidents", tenant_id)
         return [
             SimilarIncident(
                 incident_ref=r.meta["ref"],
@@ -317,6 +350,36 @@ class SqlKnowledgeStore:
             for d in rows
         ]
 
+    async def semantic_candidates(
+        self,
+        kind: Literal["chunks", "incidents"],
+        tenant_id: str,
+        model: str,
+        query_vector: list[float],
+        limit: int,
+        include_admin: bool = False,
+    ) -> dict[str, float] | None:
+        if self.db.engine.dialect.name != "postgresql" or not query_vector:
+            return None
+        table: type[KnowledgeChunk] | type[HistoricalIncident] = (
+            KnowledgeChunk if kind == "chunks" else HistoricalIncident
+        )
+        dist, same_dim = cosine_distance(table.embedding, query_vector)
+        stmt = (
+            select(table.id, dist.label("distance"))
+            .where(table.tenant_id == tenant_id, table.embedding_model == model, same_dim)
+            .order_by(dist)
+            .limit(limit)
+        )
+        if kind == "chunks" and not include_admin:
+            stmt = stmt.join(KnowledgeDocument, KnowledgeChunk.document_id == KnowledgeDocument.id).where(
+                KnowledgeDocument.visibility == "tenant"
+            )
+        async with self.db.session() as s:
+            rows = (await s.execute(stmt)).all()
+        # pgvector cosine distance is 1 - cosine similarity (NaN for zero vectors)
+        return {rid: round(1.0 - d, 6) for rid, d in rows if d is not None and d == d}
+
 
 class MemoryKnowledgeStore:
     def __init__(self) -> None:
@@ -392,3 +455,14 @@ class MemoryKnowledgeStore:
             for d in self.docs.values()
             if d["tenant_id"] == tenant_id
         ]
+
+    async def semantic_candidates(
+        self,
+        kind: Literal["chunks", "incidents"],
+        tenant_id: str,
+        model: str,
+        query_vector: list[float],
+        limit: int,
+        include_admin: bool = False,
+    ) -> dict[str, float] | None:
+        return None

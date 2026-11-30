@@ -58,3 +58,72 @@ async def test_investigation_on_postgres_with_checkpoints_and_pgvector(migrated:
         assert inc.status == "resolved" and inc.report["verification"]["outcome"] == "recovered"
     finally:
         await svc.container.close()
+
+
+async def test_pgvector_sql_side_similarity_matches_python_and_uses_hnsw(migrated: str) -> None:
+    from sqlalchemy import select, text
+    from sqlalchemy.dialects import postgresql
+
+    from nexus.infrastructure.db.models import KnowledgeChunk
+    from nexus.infrastructure.db.session import Database
+    from nexus.infrastructure.db.vector_search import ann_index_name, cosine_distance
+    from nexus.knowledge.base import KnowledgeBase, SqlKnowledgeStore
+    from nexus.knowledge.retrieval import cosine
+    from nexus.knowledge.seed import seed_knowledge
+    from nexus.providers.local import HashingEmbedder
+
+    settings = Settings(_env_file=None, environment="test", database_url=migrated, jwt_secret="x" * 40)
+    db = Database(settings)
+    try:
+        tenant = f"vec{uuid.uuid4().hex[:8]}"
+        embedder = HashingEmbedder()
+        store = SqlKnowledgeStore(db)
+        kb = KnowledgeBase(store, embedder)
+        await seed_knowledge(kb, tenant)
+        query = "QueuePool limit reached timeout acquiring connection"
+        qv = (await embedder.embed([query]))[0]
+
+        db_scores = await store.semantic_candidates("chunks", tenant, embedder.model_id, qv, 500)
+        assert db_scores
+        rows = await store.chunk_rows(tenant, embedder.model_id, include_admin=False)
+        for r in rows:
+            assert r.embedding is not None
+            assert abs(db_scores[r.id] - cosine(qv, r.embedding)) < 1e-4
+        assert await store.semantic_candidates("incidents", tenant, embedder.model_id, qv, 5)
+        assert await store.semantic_candidates("chunks", "other-tenant", embedder.model_id, qv, 5) == {}
+
+        hits = await kb.search_runbooks(tenant, query, k=3)
+        assert hits[0].source.endswith("db-connection-pool-exhaustion.md")
+
+        async with db.engine.connect() as conn:
+            idx = (
+                (
+                    await conn.execute(
+                        text("select indexname from pg_indexes where indexname like '%emb_ann%'")
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert ann_index_name("knowledge_chunks", 384) in idx
+            assert ann_index_name("historical_incidents", 384) in idx
+            # EXPLAIN the exact statement the store issues (generic plan after >5 prepared executions)
+            dist, same_dim = cosine_distance(KnowledgeChunk.embedding, qv)
+            stmt = select(KnowledgeChunk.id).where(same_dim).order_by(dist).limit(5)
+            sql = str(stmt.compile(dialect=postgresql.asyncpg.dialect()))
+            raw = (await conn.get_raw_connection()).driver_connection
+            assert raw is not None
+            await raw.execute("SET enable_seqscan = off")
+            vec = "[" + ",".join(str(x) for x in qv) + "]"
+            for _ in range(7):
+                plan = "\n".join(r[0] for r in await raw.fetch("EXPLAIN " + sql, vec, 5))
+            assert ann_index_name("knowledge_chunks", 384) in plan, plan
+    finally:
+        await db.dispose()
+
+
+def test_alembic_check_and_downgrade_roundtrip(migrated: str) -> None:
+    env = {**os.environ, "NEXUS_DATABASE_URL": migrated}
+    subprocess.run([sys.executable, "-m", "alembic", "check"], check=True, env=env)
+    subprocess.run([sys.executable, "-m", "alembic", "downgrade", "0001"], check=True, env=env)
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True, env=env)

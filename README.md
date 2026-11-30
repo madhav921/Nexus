@@ -311,14 +311,16 @@ deployment; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for a production checkl
   live-mode loop has not yet been run end-to-end in CI (Docker Hub was not reachable from the build environment).
 - Hypothesis scores are heuristic evidence weights, not calibrated probabilities.
 - The Docker remediation executor only supports restarts of allowlisted containers; other actions are recommendations.
-- Vector similarity is computed in Python after a tenant-scoped fetch; fine for thousands of chunks, not millions.
+- On PostgreSQL the semantic leg runs in SQL (pgvector `<=>`, HNSW partial indexes for 384/768/1024/1536 dims);
+  BM25 keyword scoring still runs in Python over the tenant's rows, so very large corpora need a SQL-side
+  keyword index too. SQLite/lite mode computes cosine similarity in Python.
 - The simulated environment fast-forwards post-remediation telemetry; with live backends verification needs the
   real system to run for the settle period.
 
 ## 17. Roadmap
 
 Progress is tracked in [docs/IMPLEMENTATION_CHECKLIST.md](docs/IMPLEMENTATION_CHECKLIST.md). Next: live-mode
-end-to-end test with Astronomy Shop fault flags, pgvector ANN search in SQL, LLM-assisted evaluation with DeepEval,
+end-to-end test with Astronomy Shop fault flags, LLM-assisted evaluation with DeepEval,
 CIC-IDS2017 flow-level evaluation, Kubernetes executor with dry-run, calibration of evidence scores on labelled data.
 
 ## Licence

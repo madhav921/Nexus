@@ -79,3 +79,32 @@ def test_action_ids_are_scoped_per_investigation():
     a = plan_remediation(h, [], "inv-a").actions[0].action_id
     b = plan_remediation(h, [], "inv-b").actions[0].action_id
     assert a != b and a == plan_remediation(h, [], "inv-a").actions[0].action_id
+
+
+class _DbSideStore(MemoryKnowledgeStore):
+    """Pretends the database computed similarity: only the ids it returns get a semantic score."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[tuple[str, int]] = []
+
+    async def semantic_candidates(self, kind, tenant_id, model, query_vector, limit, include_admin=False):  # type: ignore[no-untyped-def]
+        self.calls.append((kind, limit))
+        rows = await (
+            self.chunk_rows(tenant_id, model, include_admin)
+            if kind == "chunks"
+            else self.incident_rows(tenant_id, model)
+        )
+        target = next(r for r in rows if r.meta.get("title") == "Pool exhaustion")
+        return {target.id: 0.99}
+
+
+async def test_hybrid_uses_database_side_semantic_scores_when_available():
+    store = _DbSideStore()
+    kb = KnowledgeBase(store, HashingEmbedder())
+    await kb.add_document("t1", "Pool exhaustion", "unrelated words entirely", "runbook")
+    await kb.add_document("t1", "Other", "nothing to see", "runbook")
+    res = await kb.search_runbooks("t1", "zzz-no-keyword-overlap", k=2)
+    assert store.calls == [("chunks", 200)]
+    assert res[0].title == "Pool exhaustion" and res[0].semantic_score == 0.99
+    assert next(r for r in res if r.title == "Other").semantic_score == 0.0

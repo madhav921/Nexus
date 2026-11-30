@@ -39,7 +39,8 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 ## Phase 5 — Historical intelligence
 - [x] Hybrid retrieval (cosine + BM25 + RRF), source attribution, tenant scope, admin-only docs
 - [x] Seed runbooks and synthetic historical incidents
-- [ ] pgvector ANN index + SQL-side similarity on PostgreSQL (currently computed in Python)
+- [x] pgvector ANN index + SQL-side similarity on PostgreSQL (migration 0002 HNSW partial indexes; scores match
+      Python cosine and EXPLAIN shows the index, tested on PG16 + pgvector)
 - [ ] Optional reranker
 
 ## Phase 6 — Network security

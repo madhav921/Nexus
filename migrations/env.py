@@ -10,12 +10,24 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from nexus.config import get_settings
 from nexus.infrastructure.db.models import Base
+from nexus.infrastructure.db.vector_search import is_ann_index
 
 target_metadata = Base.metadata
 
 
+def _include_object(obj: object, name: str | None, type_: str, reflected: bool, compare_to: object) -> bool:
+    # pgvector HNSW partial expression indexes are managed by hand in migration 0002, and LangGraph's
+    # Postgres checkpointer owns its checkpoint* tables (created by its own setup()).
+    if reflected and compare_to is None and type_ == "table" and (name or "").startswith("checkpoint"):
+        return False
+    if reflected and type_ == "index" and (is_ann_index(name) or (name or "").startswith("checkpoint")):
+        return False
+    return True
+
+
 def _run(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata, compare_type=True,
+                      include_object=_include_object,
                       render_as_batch=connection.dialect.name == "sqlite")
     with context.begin_transaction():
         context.run_migrations()
