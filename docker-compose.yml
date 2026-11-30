@@ -176,7 +176,7 @@ services:
 
   minio:
     profiles: ["langfuse"]
-    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    image: cgr.dev/chainguard/minio:latest   # MinIO no longer publishes images on Docker Hub
     entrypoint: sh
     command: ["-c", "mkdir -p /data/langfuse && minio server --address ':9000' /data"]
     environment:
