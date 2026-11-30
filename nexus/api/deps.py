@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
 import jwt
@@ -16,8 +17,19 @@ from nexus.security.auth import decode_access_token
 bearer = HTTPBearer(auto_error=False)
 
 
-def get_services(request: Request) -> Services:
-    services: Services = request.app.state.services
+_init_lock = asyncio.Lock()
+
+
+async def get_services(request: Request) -> Services:
+    """Services are built in the lifespan; hosts that skip ASGI lifespan (some serverless runtimes) build lazily."""
+    state = request.app.state
+    if getattr(state, "services", None) is None:
+        async with _init_lock:
+            if getattr(state, "services", None) is None:
+                from nexus.application.services import build_services
+
+                state.services = await build_services(state.settings)
+    services: Services = state.services
     return services
 
 

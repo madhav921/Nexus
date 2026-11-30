@@ -18,6 +18,7 @@ class Environment(StrEnum):
 class TaskBackend(StrEnum):
     INLINE = "inline"  # asyncio tasks inside the API process (lite mode, no Redis needed)
     CELERY = "celery"
+    SYNC = "sync"  # run inside the request (serverless platforms that freeze after the response)
 
 
 class TelemetryBackend(StrEnum):
@@ -36,6 +37,8 @@ class Settings(BaseSettings):
     # Database / cache
     database_url: str = "sqlite+aiosqlite:///./nexus.db"
     redis_url: str | None = None
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
     checkpoint_url: str | None = None  # defaults to a sqlite file / database_url (postgres)
 
     # Security

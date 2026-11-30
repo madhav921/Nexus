@@ -22,3 +22,4 @@ datasets/
 .DS_Store
 !examples/*.log
 dump.rdb
+.vercel

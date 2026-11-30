@@ -15,7 +15,7 @@ class Database:
     def __init__(self, settings: Settings) -> None:
         kwargs: dict[str, object] = {"pool_pre_ping": True}
         if not settings.is_sqlite:
-            kwargs.update(pool_size=10, max_overflow=20)
+            kwargs.update(pool_size=settings.db_pool_size, max_overflow=settings.db_max_overflow)
         self.engine: AsyncEngine = create_async_engine(settings.database_url, **kwargs)
         if settings.is_sqlite:
             event.listen(self.engine.sync_engine, "connect", _sqlite_pragmas)

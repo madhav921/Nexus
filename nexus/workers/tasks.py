@@ -75,7 +75,27 @@ class CeleryRunner:
         self.app.send_task("nexus.run_evaluation", args=[evaluation_id], task_id=f"eval-{evaluation_id}")
 
 
+class SyncRunner:
+    """Awaits work inside the request. For serverless hosts (e.g. Vercel) where nothing may run after the response;
+    investigations stop at the approval interrupt, so each request stays within a few seconds."""
+
+    def __init__(self, services: Any) -> None:
+        self.services = services
+
+    async def run_investigation(self, investigation_id: str) -> None:
+        await self.services.investigations.run(investigation_id)
+
+    async def resume_investigation(self, investigation_id: str, decisions: dict[str, str] | None) -> None:
+        value = {"decisions": decisions} if decisions is not None else None
+        await self.services.investigations.run(investigation_id, resume_value=value, resume=True)
+
+    async def run_evaluation(self, evaluation_id: str) -> None:
+        await self.services.evaluations.run(evaluation_id)
+
+
 def build_runner(settings: Settings, services: Any) -> TaskRunner:
     if settings.task_backend == TaskBackend.CELERY:
         return CeleryRunner(settings)
+    if settings.task_backend == TaskBackend.SYNC:
+        return SyncRunner(services)
     return InlineRunner(services)

@@ -1,0 +1,25 @@
+# Runtime deps for the Vercel deployment (generated from pyproject.toml; Celery/SQLite omitted).
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+sqlalchemy[asyncio]==2.1.9
+asyncpg==0.32.0
+alembic==1.20.1
+pgvector==0.5.1
+langgraph==1.2.24
+langgraph-checkpoint==4.3.2
+langgraph-checkpoint-postgres==3.2.1
+psycopg[binary]==3.3.9
+drain3==0.9.11
+pyjwt==2.15.1
+argon2-cffi==25.1.0
+redis==8.2.0
+httpx==0.29.0
+mcp==2.3.0
+numpy==2.5.5
+email-validator==2.4.0
+opentelemetry-api==1.45.2
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-otlp-proto-http==1.45.2
+python-multipart==0.0.34

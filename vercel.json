@@ -1,0 +1,22 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "cd frontend && npm ci && npm run build",
+  "installCommand": "pip install -r requirements.txt",
+  "regions": [
+    "bom1"
+  ],
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 120,
+      "memory": 1024,
+      "includeFiles": "{nexus/**,frontend/dist/**,migrations/**,alembic.ini,examples/**}",
+      "excludeFiles": "{tests/**,docs/**,frontend/node_modules/**,.venv/**}"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index"
+    }
+  ]
+}

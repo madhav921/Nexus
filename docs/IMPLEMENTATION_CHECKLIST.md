@@ -98,3 +98,8 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
       CI job; the Docker full-stack section is only partly covered (observability services via `live.yml`)
 - [x] Screenshots from the running UI (real, captured headlessly in docs/screenshots)
 - [ ] Release tag v0.1.0
+
+## Phase 11 — Operations UI and serverless deployment
+- [x] TradingView/Grafana-style ops terminal + `/api/v1/observe/*` read API (tested, screenshots from the running app)
+- [x] Serverless mode (`NEXUS_TASK_BACKEND=sync`, lazy service init, pool sizing) + Vercel entrypoint/config; verified locally in production mode against PostgreSQL
+- [ ] Live deployment on Vercel + Supabase (needs the owner's approval to create the cloud projects)

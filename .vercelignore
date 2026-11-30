@@ -1,0 +1,9 @@
+.venv
+tests
+docs
+reports
+datasets
+frontend/node_modules
+infrastructure
+.github
+external

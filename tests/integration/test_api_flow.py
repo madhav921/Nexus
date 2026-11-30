@@ -163,3 +163,23 @@ async def test_evaluation_run_via_api(client):
     )
     assert run["status"] == "completed", run["error"]
     assert run["results"]["summary"]["nexus"]["scenarios"] == 2
+
+
+async def test_sync_task_backend_runs_inside_the_request(settings, tmp_path):
+    """Serverless mode: the demo request returns only after the investigation reached the approval interrupt."""
+    import httpx
+
+    from nexus.api.main import create_app
+    from nexus.application.services import build_services
+
+    s = settings.model_copy(update={"task_backend": "sync"})
+    svc = await build_services(s)
+    app = create_app(s, svc)
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            h = await register_and_login(c, "sync@acme.io")
+            r = await c.post("/api/v1/incidents/demo", json={"scenario": "service_crash"}, headers=auth(h))
+            inc = (await c.get(f"/api/v1/incidents/{r.json()['id']}", headers=auth(h))).json()
+            assert inc["status"] == "awaiting_approval"  # no polling needed
+    finally:
+        await svc.container.close()

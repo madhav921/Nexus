@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
 from nexus import __version__
+from nexus.api.deps import get_services
 from nexus.api.middleware import BodySizeLimit, CorrelationAndHeaders, RateLimiter
 from nexus.api.routers import auth, incidents, observe, operations
 from nexus.application.errors import AppError
@@ -35,7 +36,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        svc = services or await build_services(settings)
+        svc = services or app.state.services or await build_services(settings)
         app.state.services = svc
         try:
             recovered = await svc.recover_stale()
@@ -59,6 +60,9 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         description="Agentic incident investigation: multi-signal telemetry correlation, evidence-backed "
         "root cause analysis, network investigation and verified remediation.",
     )
+    app.state.settings = settings
+    app.state.services = services
+
     app.add_middleware(
         RateLimiter,
         per_minute=settings.api_rate_limit_per_minute,
@@ -99,7 +103,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     @app.get("/ready", tags=["health"])
     async def ready(request: Request) -> JSONResponse:
-        svc: Services = request.app.state.services
+        svc: Services = await get_services(request)
         checks: dict[str, str] = {}
         try:
             async with svc.container.db.session() as s:
