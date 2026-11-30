@@ -43,7 +43,7 @@ jobs:
         run: |
           python3.12 -m venv .venv && . .venv/bin/activate
           pip install -e ".[dev]"
-          python scripts/run_demo.py --scenario database_connection_exhaustion < /dev/null | tee demo.out
+          python scripts/run_demo.py --scenario database_connection_exhaustion < /dev/null 2>&1 | tee demo.out
           grep -q "expected root cause (ground truth): db_connection_exhaustion" demo.out
           nexus analyze examples/orders-service.log --service orders | tee analyze.out
           grep -q "Category:\*\* db_connection_exhaustion" analyze.out
