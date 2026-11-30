@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from nexus import __version__
 from nexus.api.middleware import BodySizeLimit, CorrelationAndHeaders, RateLimiter
-from nexus.api.routers import auth, incidents, operations
+from nexus.api.routers import auth, incidents, observe, operations
 from nexus.application.errors import AppError
 from nexus.application.services import Services, build_services
 from nexus.config import Environment, Settings, get_settings
@@ -123,6 +123,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.include_router(incidents.router)
     app.include_router(incidents.inv_router)
     app.include_router(operations.router)
+    app.include_router(observe.router)
 
     static = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if static.is_dir():

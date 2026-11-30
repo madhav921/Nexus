@@ -9,6 +9,8 @@ It works on reliability incidents (pool exhaustion, bad deploys, crashes, leaks,
 failures) and on network-security events from Zeek and Suricata (DNS tunnelling, scans, brute force, IDS
 alerts, lateral movement), using one investigation engine, one evidence model and one evaluation harness.
 
+![Ops terminal](docs/screenshots/ops-terminal.png)
+
 ![Hypotheses view](docs/screenshots/hypotheses.png)
 
 **Use it three ways**
@@ -59,6 +61,22 @@ receipts. Nexus separates **observed facts**, **derived correlations**, **AI-gen
   direct log analysis, RAG-only and Nexus.
 - **UI** — dashboard, incidents, live investigation progress (SSE), hypotheses, timeline, evidence explorer,
   service topology, remediation approvals, network findings, historical search, integration health, evaluation.
+
+### Ops terminal (UI)
+
+The home screen is a TradingView/Grafana-style operations terminal:
+
+- **Service watchlist** with status, error rate, p99 and sparklines, worst first; the root-cause candidate from the
+  latest investigation is tagged **RCA** and selected by default, so you start at the cause, not the loudest symptom.
+- **Main chart** (TradingView `lightweight-charts`): any metric for the selected service, area/line/baseline/bar styles,
+  compare up to 3 services, deploy/config/flag and incident-onset markers, log-volume pane by severity, crosshair legend, focus mode.
+- **Ticker** of service health, **stat tiles** with change vs the previous window, **live log tail** with level/text
+  filters, **incident and change feeds**, one-click fault-injection demos.
+- **Global time range** (15m–7d) and auto-refresh shared by all panels, **Ctrl/Cmd+K command palette** for pages,
+  services, incidents and demo scenarios, icon rail navigation.
+
+Backed by `GET /api/v1/observe/{catalog,watchlist,series,events,logs,log-volume}`, which read through the same telemetry
+ports as the agents, so it works on the Nexus database or live OpenSearch/Prometheus/Tempo.
 
 ## 3. Architecture
 

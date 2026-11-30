@@ -14,6 +14,7 @@ from nexus.application.auth_service import AuthService, Principal
 from nexus.application.container import Container, build_container
 from nexus.application.errors import ForbiddenError, NotFoundError, ValidationFailed
 from nexus.application.incident_service import IncidentService, InvestigationService, RemediationService
+from nexus.application.observability_service import ObservabilityService
 from nexus.config import Settings, TelemetryBackend
 from nexus.evaluation.benchmark import run_benchmark, write_report
 from nexus.infrastructure.db.models import EvaluationRun, Investigation, QuarantineRecord
@@ -287,6 +288,7 @@ class Services:
     integrations: IntegrationService
     evaluations: EvaluationService
     runner: TaskRunner
+    observability: ObservabilityService
 
     async def recover_stale(self) -> int:
         """Recovery after restart: re-queue investigations left 'running' by a dead process (resume from checkpoint)."""
@@ -333,6 +335,7 @@ async def build_services(
         IntegrationService(c),
         EvaluationService(c),
         runner=cast(TaskRunner, None),
+        observability=ObservabilityService(c),
     )
     bundle.runner = build_runner(settings, bundle)
     return bundle

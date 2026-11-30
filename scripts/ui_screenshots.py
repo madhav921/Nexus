@@ -22,14 +22,14 @@ async def main(base: str, chrome: str | None, out: str) -> None:
         await page.get_by_label("Password").fill("Demo-Password-" + secrets.token_hex(4))
         await page.get_by_label("Organisation").fill("Nexus Demo")
         await page.get_by_role("button", name="Create organisation").click()
-        await page.get_by_role("heading", name="Dashboard").wait_for()
+        await page.get_by_text("Ops terminal").first.wait_for()
         await page.goto(f"{base}/knowledge")
         await page.get_by_role("button", name="Load sample knowledge").click()
         await page.wait_for_timeout(1500)
-        await page.get_by_role("button", name="Search").click()
+        await page.get_by_role("button", name="Search", exact=True).click()
         await page.wait_for_timeout(1500)
         await page.screenshot(path=f"{out}/historical-search.png", full_page=True)
-        await page.goto(base)
+        await page.goto(f"{base}/overview")
         await page.get_by_role("button", name="Start demo incident").click()
         await page.wait_for_url("**/incidents/**")
         await page.wait_for_timeout(2500)
@@ -65,8 +65,17 @@ async def main(base: str, chrome: str | None, out: str) -> None:
         await page.get_by_text("Investigation history (1)").wait_for()
         if await page.get_by_test_id("investigation-row").count() != 1:
             raise SystemExit("investigation history list missing")
+        await page.goto(f"{base}/")
+        await page.get_by_text("Root-cause candidate from investigation").wait_for(timeout=30_000)
+        await page.wait_for_timeout(2500)
+        await page.screenshot(path=f"{out}/ops-terminal.png")
+        await page.keyboard.press("Control+k")
+        await page.keyboard.type("demo")
+        await page.wait_for_timeout(600)
+        await page.screenshot(path=f"{out}/command-palette.png")
+        await page.keyboard.press("Escape")
         for path, name in (
-            ("/", "dashboard"),
+            ("/overview", "dashboard"),
             ("/incidents", "incidents"),
             ("/integrations", "integrations"),
             ("/approvals", "approvals"),

@@ -13,7 +13,7 @@
 
 ## Application hardening
 ORM-only queries with bound parameters (LIKE wildcards escaped), Pydantic validation on every input and tool
-argument, safe error bodies with request IDs, CORS allowlist, CSP/HSTS/nosniff/frame-deny headers, body limits
+argument, safe error bodies with request IDs, CORS allowlist, CSP (scripts `'self'` only; inline *styles* allowed because the TradingView charting library sets element styles)/HSTS/nosniff/frame-deny headers, body limits
 (2 MB, 25 MB for uploads, streamed-byte counting), upload name/extension allowlist and binary rejection (content is
 parsed in memory, never written using the client-supplied name), per-IP rate limits (strict on login/register),
 `/docs` disabled in production, production refuses SQLite or short secrets.

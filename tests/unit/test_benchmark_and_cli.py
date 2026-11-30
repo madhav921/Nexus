@@ -61,3 +61,16 @@ def test_cli_demo_non_interactive(capsys):
     assert main(["demo", "--scenario", "cache_failure", "--approve", "0"]) == 0
     out = capsys.readouterr().out
     assert "cache_failure @ valkey-cart" in out and "recovered" in out
+
+
+def test_dashboard_downsample_buckets():
+    from datetime import UTC, datetime, timedelta
+
+    from nexus.application.observability_service import downsample
+    from nexus.domain.telemetry import MetricPoint
+
+    t0 = datetime(2026, 12, 1, tzinfo=UTC)
+    pts = [MetricPoint(name="m", timestamp=t0 + timedelta(seconds=i), value=float(i)) for i in range(100)]
+    out = downsample(pts, t0, t0 + timedelta(seconds=100), 10)
+    assert len(out) == 10 and out[0][1] == 4.5 and out[-1][1] == 94.5
+    assert downsample([], t0, t0 + timedelta(seconds=1), 10) == []
