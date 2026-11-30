@@ -21,21 +21,28 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv venv -p 3.12 && uv pip install -e ".[dev]"
       - run: cp .env.example .env && sudo sysctl -w vm.max_map_count=262144
-      - name: Start OTel Collector, OpenSearch, Prometheus, Tempo, Loki
+      - name: Files Fluent Bit tails (the smoke test appends Zeek/Suricata records)
+        run: |
+          mkdir -p datasets/network/zeek datasets/network/suricata
+          touch datasets/network/zeek/conn.log datasets/network/suricata/eve.json
+      - name: Start OTel Collector, OpenSearch, Prometheus, Tempo, Loki, Fluent Bit, Grafana
         run: |
           docker compose -f docker-compose.yml -f infrastructure/ci/docker-compose.live.yml \
-            up -d otel-collector opensearch prometheus tempo loki
+            up -d otel-collector opensearch prometheus tempo loki fluent-bit grafana
           for i in $(seq 1 60); do
             curl -sf localhost:9200/_cluster/health >/dev/null && curl -sf localhost:9090/-/ready >/dev/null \
               && curl -sf localhost:3200/ready >/dev/null && break
             sleep 5
           done
           docker compose ps
-      - name: OTLP -> collector -> backends -> Nexus adapters
+      - name: OTLP -> collector -> backends -> Nexus adapters (+ Fluent Bit network logs, Grafana provisioning)
+        env:
+          NEXUS_LIVE_NETWORK_DIR: datasets/network
+          NEXUS_LIVE_GRAFANA_URL: http://localhost:3000
         run: .venv/bin/python scripts/live_stack_smoke.py
       - name: Backend logs
         if: always()
-        run: docker compose logs --no-color --tail 80 otel-collector opensearch prometheus tempo
+        run: docker compose logs --no-color --tail 80 otel-collector opensearch prometheus tempo fluent-bit grafana
 
   kafka:
     runs-on: ubuntu-latest

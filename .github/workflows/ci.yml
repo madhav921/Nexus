@@ -30,3 +30,41 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+  readme-lite-install:
+    # Clean install from a fresh checkout using only the README "Lite mode" commands (plain pip, no uv cache).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install and run the demo + analyzer
+        run: |
+          python3.12 -m venv .venv && . .venv/bin/activate
+          pip install -e ".[dev]"
+          python scripts/run_demo.py --scenario database_connection_exhaustion < /dev/null | tee demo.out
+          grep -q "expected root cause (ground truth): db_connection_exhaustion" demo.out
+          nexus analyze examples/orders-service.log --service orders | tee analyze.out
+          grep -q "Category:\*\* db_connection_exhaustion" analyze.out
+      - name: Build the UI and serve it with the API
+        run: |
+          . .venv/bin/activate
+          (cd frontend && npm ci && npm run build)
+          export NEXUS_JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
+          nexus serve &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/health && break; sleep 1; done
+          curl -sf -o /dev/null http://127.0.0.1:8000/
+          B=http://127.0.0.1:8000/api/v1
+          curl -sf -X POST $B/auth/register -H 'content-type: application/json' \
+            -d '{"email":"admin@readme.ci","password":"Correct-Horse-Battery-9","organisation":"readme"}'
+          T=$(curl -sf -X POST $B/auth/login -H 'content-type: application/json' \
+            -d '{"email":"admin@readme.ci","password":"Correct-Horse-Battery-9"}' | python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+          I=$(curl -sf -X POST $B/incidents/demo -H "authorization: Bearer $T" -H 'content-type: application/json' \
+            -d '{"scenario":"service_crash","investigate":true}' | python -c "import sys,json;print(json.load(sys.stdin)['id'])")
+          for i in $(seq 1 60); do
+            S=$(curl -sf $B/incidents/$I/investigations -H "authorization: Bearer $T" | python -c "import sys,json;print(json.load(sys.stdin)[0]['status'])")
+            [ "$S" = awaiting_approval ] && echo "investigation reached approval gate" && exit 0
+            sleep 2
+          done
+          echo "investigation status: $S"; exit 1

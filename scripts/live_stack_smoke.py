@@ -41,6 +41,10 @@ OPENSEARCH = os.environ.get("NEXUS_LIVE_OPENSEARCH_URL", "http://localhost:9200"
 PROMETHEUS = os.environ.get("NEXUS_LIVE_PROMETHEUS_URL", "http://localhost:9090")
 TEMPO = os.environ.get("NEXUS_LIVE_TEMPO_URL", "http://localhost:3200")
 EMIT_SECONDS = int(os.environ.get("NEXUS_LIVE_EMIT_SECONDS", "90"))
+# Optional: the host directory Fluent Bit tails (compose mounts ./datasets/network), and Grafana.
+NETWORK_DIR = os.environ.get("NEXUS_LIVE_NETWORK_DIR")
+GRAFANA = os.environ.get("NEXUS_LIVE_GRAFANA_URL")
+GRAFANA_PASSWORD = os.environ.get("GRAFANA_ADMIN_PASSWORD", "")
 RUN_ID = secrets.token_hex(4)
 
 
@@ -155,6 +159,50 @@ async def wait_for(label: str, fn: Any, timeout: float = 120.0) -> Any:
     return last if not isinstance(last, Exception) else None
 
 
+def write_network_logs(directory: Path) -> tuple[str, str]:
+    """Append one Zeek conn record and one Suricata alert (lab-style, synthetic) to the files Fluent Bit tails."""
+    zeek_ip = f"10.77.{secrets.randbelow(250)}.{secrets.randbelow(250) + 1}"
+    suri_ip = f"10.78.{secrets.randbelow(250)}.{secrets.randbelow(250) + 1}"
+    conn = {
+        "ts": round(time.time(), 3),
+        "uid": f"C{RUN_ID}",
+        "id.orig_h": zeek_ip,
+        "id.orig_p": 51515,
+        "id.resp_h": "10.0.0.9",
+        "id.resp_p": 22,
+        "proto": "tcp",
+        "conn_state": "S0",
+    }
+    alert = {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "event_type": "alert",
+        "src_ip": suri_ip,
+        "dest_ip": "10.0.0.9",
+        "dest_port": 22,
+        "proto": "TCP",
+        "alert": {"signature": f"ET SCAN Potential SSH Scan run={RUN_ID}", "severity": 2},
+    }
+    with (directory / "zeek" / "conn.log").open("a") as f:
+        f.write(json.dumps(conn) + "\n")
+    with (directory / "suricata" / "eve.json").open("a") as f:
+        f.write(json.dumps(alert) + "\n")
+    return zeek_ip, suri_ip
+
+
+async def check_grafana(results: dict[str, bool]) -> None:
+    assert GRAFANA
+    async with httpx.AsyncClient(base_url=GRAFANA, auth=("admin", GRAFANA_PASSWORD), timeout=15) as g:
+        health = (await g.get("/api/health")).json()
+        sources = {d["uid"] for d in (await g.get("/api/datasources")).json()}
+        prom = await g.get("/api/datasources/uid/prometheus/health")
+        dash = (await g.get("/api/search", params={"type": "dash-db"})).json()
+    print(f"grafana: db={health.get('database')} datasources={sorted(sources)} prometheus={prom.status_code}")
+    print(f"grafana: dashboards={[d.get('title') for d in dash]}")
+    results["grafana.datasources_provisioned"] = {"prometheus", "tempo", "loki"} <= sources
+    results["grafana.prometheus_datasource_healthy"] = prom.status_code == 200
+    results["grafana.dashboard_provisioned"] = bool(dash)
+
+
 def dump_opensearch_sample(client: httpx.Client) -> None:
     """Print one indexed document and the index mapping (diagnostics for schema drift)."""
     try:
@@ -166,6 +214,7 @@ def dump_opensearch_sample(client: httpx.Client) -> None:
 
 async def main() -> int:
     start = datetime.now(UTC) - timedelta(minutes=1)
+    network_ips = write_network_logs(Path(NETWORK_DIR)) if NETWORK_DIR else None
     with httpx.Client(timeout=15) as client:
         error_traces = emit(client)
         dump_opensearch_sample(client)
@@ -224,6 +273,27 @@ async def main() -> int:
         )
         print(f"tempo: find_spans(errors_only) -> {len(found)} spans")
         results["tempo.find_spans_errors"] = bool(found) and any(s.status == SpanStatus.ERROR for s in found)
+
+        if network_ips:
+            zeek_ip, suri_ip = network_ips
+            nq = LogQuery(tenant_id="ci", start=start, end=end, sources=["zeek", "suricata"])
+
+            async def network_events() -> list[Any]:
+                got = await logs.search_logs(nq)
+                ips = {e.src_ip for e in got}
+                return got if {zeek_ip, suri_ip} <= ips else []
+
+            net = await wait_for("fluent-bit", network_events) or []
+            mine = [e for e in net if e.src_ip in (zeek_ip, suri_ip)]
+            print(f"fluent-bit -> opensearch: {[(e.source, e.src_ip, e.dst_ip, e.message) for e in mine]}")
+            results["fluentbit.zeek_conn_indexed"] = any(
+                e.source == "zeek" and e.src_ip == zeek_ip and e.dst_ip == "10.0.0.9" for e in mine
+            )
+            results["fluentbit.suricata_alert_indexed"] = any(
+                e.source == "suricata" and e.src_ip == suri_ip and RUN_ID in e.message for e in mine
+            )
+        if GRAFANA:
+            await check_grafana(results)
     finally:
         for c in (logs.client, metrics.client, traces.client):
             await c.aclose()

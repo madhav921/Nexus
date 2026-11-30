@@ -47,7 +47,7 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "host": ("host", "host.name", "resource.host.name"),
     "source": ("source", "attributes.source"),
     "trace_id": ("trace_id", "traceId"),
-    "message": ("message", "body"),
+    "message": ("message", "body", "alert.signature"),
 }
 
 # OTel SeverityNumber ranges (1-4 TRACE ... 21-24 FATAL) -> Nexus severities, and the lowest number per severity.
@@ -102,7 +102,7 @@ def opensearch_hit_to_event(hit: dict[str, Any]) -> CanonicalEvent:
         trace_id=_first(src, *FIELD_ALIASES["trace_id"]),
         span_id=_first(src, "span_id", "spanId"),
         src_ip=_first(src, "src_ip", "id.orig_h"),
-        dst_ip=_first(src, "dst_ip", "id.resp_h"),
+        dst_ip=_first(src, "dst_ip", "dest_ip", "id.resp_h"),
         community_id=_first(src, "community_id"),
         attributes={k: v for k, v in attrs.items() if isinstance(v, str | int | float | bool)},
         raw_ref=f"opensearch:{hit.get('_index')}/{hit.get('_id')}",

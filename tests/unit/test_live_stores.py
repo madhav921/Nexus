@@ -77,6 +77,31 @@ def test_hits_parse_both_document_shapes():
         Severity.WARNING,
         "10.0.0.5",
     )
+    # Zeek conn record as shipped by Fluent Bit: literal dotted keys, source added by the modify filter
+    zeek = opensearch_hit_to_event(
+        {
+            "_source": {
+                "@timestamp": "2026-11-30T08:00:00Z",
+                "source": "zeek",
+                "id.orig_h": "10.77.1.2",
+                "id.resp_h": "10.0.0.9",
+                "uid": "C1",
+            }
+        }
+    )
+    assert (zeek.source, zeek.src_ip, zeek.dst_ip) == ("zeek", "10.77.1.2", "10.0.0.9")
+    suricata = opensearch_hit_to_event(
+        {
+            "_source": {
+                "@timestamp": "2026-11-30T08:00:00Z",
+                "source": "suricata",
+                "src_ip": "10.78.1.2",
+                "dest_ip": "10.0.0.9",
+                "alert": {"signature": "ET SCAN Potential SSH Scan"},
+            }
+        }
+    )
+    assert suricata.dst_ip == "10.0.0.9" and suricata.message == "ET SCAN Potential SSH Scan"
     no_text = {"_source": {"@timestamp": "2026-11-30T08:00:00Z", "severity": {"number": 21}, "body": "x"}}
     assert opensearch_hit_to_event(no_text).severity == Severity.CRITICAL
     assert [otel_severity(n) for n in (1, 5, 9, 13, 17, 24)] == list(Severity)
@@ -111,7 +136,7 @@ async def test_opensearch_query_matches_any_schema_and_never_uses_query_string()
         "range": {"severity.number": {"gte": 17}}
     } in sev
     mm = seen["body"]["query"]["bool"]["must"][0]["multi_match"]
-    assert mm["fields"] == ["message", "body"] and mm["query"] == 'timeout" OR *:*'
+    assert mm["fields"] == ["message", "body", "alert.signature"] and mm["query"] == 'timeout" OR *:*'
 
 
 async def test_prometheus_parses_series_skips_nan_and_rejects_unsafe_labels():
