@@ -41,7 +41,9 @@ def main() -> int:
     if not (host and pk and sk):
         print("set NEXUS_LANGFUSE_HOST, NEXUS_LANGFUSE_PUBLIC_KEY and NEXUS_LANGFUSE_SECRET_KEY")
         return 2
-    client = httpx.Client(base_url=host.rstrip("/"), headers=langfuse_auth_header(pk, sk.get_secret_value()))
+    client = httpx.Client(
+        timeout=30, base_url=host.rstrip("/"), headers=langfuse_auth_header(pk, sk.get_secret_value())
+    )
     health = client.get("/api/public/health")
     print(f"langfuse health: {health.status_code} {health.text[:200]}")
     health.raise_for_status()
@@ -67,12 +69,16 @@ def main() -> int:
     trace_id = None
     observations: list[dict[str, Any]] = []
     while time.monotonic() < deadline:
-        traces = _get(client, "/api/public/traces", name=root_name, limit=5).get("data", [])
-        if traces:
-            trace_id = traces[0]["id"]
-            observations = _get(client, "/api/public/observations", traceId=trace_id, limit=100).get(
-                "data", []
-            )
+        try:
+            traces = _get(client, "/api/public/traces", name=root_name, limit=5).get("data", [])
+            if traces:
+                trace_id = traces[0]["id"]
+                observations = _get(client, "/api/public/observations", traceId=trace_id, limit=100).get(
+                    "data", []
+                )
+        except httpx.HTTPError as exc:  # transient while Langfuse is still warming up
+            print(f"langfuse API not ready: {exc!r}")
+        if trace_id:
             names = {o.get("name") or "" for o in observations}
             if any(n.startswith("agent ") for n in names) and any(n.startswith("tool ") for n in names):
                 break

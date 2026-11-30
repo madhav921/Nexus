@@ -45,7 +45,9 @@ services:
 
   redis:
     image: redis:7.4-alpine
-    command: ["redis-server", "--appendonly", "yes", "--protected-mode", "yes"]
+    # Protected mode refuses every non-loopback client when no password is set, which locked out the API, worker
+    # and Langfuse. Redis is reachable only on the internal compose network (no published port).
+    command: ["redis-server", "--appendonly", "yes", "--protected-mode", "no"]
     volumes: [redisdata:/data]
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 20 }
     restart: unless-stopped
