@@ -44,6 +44,40 @@ jobs:
         if: always()
         run: docker compose logs --no-color --tail 80 otel-collector opensearch prometheus tempo fluent-bit grafana
 
+  langfuse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # compose interpolation and Langfuse bootstrap; throwaway CI-only values, nothing is published publicly
+      POSTGRES_PASSWORD: ci-only-password
+      NEXUS_JWT_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
+      GRAFANA_ADMIN_PASSWORD: ci-only-grafana
+      LANGFUSE_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv -p 3.12 && uv pip install -e ".[dev]"
+      - run: cp .env.example .env
+      - name: Start Langfuse v3 (web, worker, ClickHouse, MinIO, Postgres, Redis)
+        run: |
+          docker compose -f docker-compose.yml -f infrastructure/ci/docker-compose.live.yml --profile langfuse \
+            up -d postgres redis clickhouse minio langfuse-worker langfuse
+          for i in $(seq 1 60); do
+            curl -sf localhost:3001/api/public/health && break
+            sleep 5
+          done
+          docker compose ps
+      - name: Demo investigation -> OTLP -> Langfuse -> read trace back via the public API
+        env:
+          NEXUS_OTEL_EXPORTER_ENDPOINT: ""
+          NEXUS_LANGFUSE_HOST: http://localhost:3001
+          NEXUS_LANGFUSE_PUBLIC_KEY: pk-lf-nexus-ci
+          NEXUS_LANGFUSE_SECRET_KEY: sk-lf-nexus-ci
+        run: .venv/bin/python scripts/langfuse_smoke.py
+      - name: Langfuse logs
+        if: always()
+        run: docker compose --profile langfuse logs --no-color --tail 80 langfuse langfuse-worker clickhouse minio
+
   kafka:
     runs-on: ubuntu-latest
     timeout-minutes: 15

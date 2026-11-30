@@ -4,7 +4,7 @@
 | File / profile | Adds |
 |---|---|
 | `docker-compose.yml` | API+UI, Celery worker, Postgres+pgvector, Redis, OTel Collector, OpenSearch, Prometheus, Tempo, Loki, Fluent Bit, Grafana |
-| `--profile langfuse` | Langfuse (set `NEXUS_LANGFUSE_*` to export agent traces via OTLP) |
+| `--profile langfuse` | Langfuse v3 (web + worker, ClickHouse, MinIO; reuses Postgres/Redis) on `localhost:3001` — set `LANGFUSE_ENCRYPTION_KEY`, create a project API key in the UI, then set `NEXUS_LANGFUSE_*` to export agent/tool/LLM spans via OTLP |
 | `-f docker-compose.kafka.yml` | Kafka (KRaft) + Nexus Kafka consumer |
 | `-f docker-compose.demo.yml` | switches Nexus to live telemetry for the Astronomy Shop (`scripts/astronomy_shop.sh up`) |
 

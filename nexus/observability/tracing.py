@@ -20,10 +20,22 @@ tracer = trace.get_tracer("nexus")
 _configured = False
 
 
-def setup_tracing(settings: Settings, service_name: str = "nexus-api") -> bool:
-    global _configured
-    if _configured or not (settings.otel_exporter_endpoint or settings.langfuse_host):
-        return _configured
+def langfuse_otlp_endpoint(host: str) -> str:
+    """Langfuse (v3) OTLP/HTTP trace ingestion endpoint for a Langfuse base URL."""
+    return host.rstrip("/") + "/api/public/otel/v1/traces"
+
+
+def langfuse_auth_header(public_key: str, secret_key: str) -> dict[str, str]:
+    token = base64.b64encode(f"{public_key}:{secret_key}".encode()).decode()
+    return {"Authorization": f"Basic {token}"}
+
+
+def build_tracer_provider(settings: Settings, service_name: str = "nexus-api") -> Any | None:
+    """Tracer provider exporting to the OTLP endpoint and/or Langfuse, or ``None`` when neither is configured."""
+    host, pk, sk = settings.langfuse_host, settings.langfuse_public_key, settings.langfuse_secret_key
+    langfuse = (host, pk, sk.get_secret_value()) if host and pk and sk else None
+    if not (settings.otel_exporter_endpoint or langfuse):
+        return None
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
@@ -40,18 +52,25 @@ def setup_tracing(settings: Settings, service_name: str = "nexus-api") -> bool:
                 OTLPSpanExporter(endpoint=settings.otel_exporter_endpoint.rstrip("/") + "/v1/traces")
             )
         )
-    if settings.langfuse_host and settings.langfuse_public_key and settings.langfuse_secret_key:
-        token = base64.b64encode(
-            f"{settings.langfuse_public_key}:{settings.langfuse_secret_key.get_secret_value()}".encode()
-        ).decode()
+    if langfuse:
         provider.add_span_processor(
             BatchSpanProcessor(
                 OTLPSpanExporter(
-                    endpoint=settings.langfuse_host.rstrip("/") + "/api/public/otel/v1/traces",
-                    headers={"Authorization": f"Basic {token}"},
+                    endpoint=langfuse_otlp_endpoint(langfuse[0]),
+                    headers=langfuse_auth_header(langfuse[1], langfuse[2]),
                 )
             )
         )
+    return provider
+
+
+def setup_tracing(settings: Settings, service_name: str = "nexus-api") -> bool:
+    global _configured
+    if _configured:
+        return True
+    provider = build_tracer_provider(settings, service_name)
+    if provider is None:
+        return False
     trace.set_tracer_provider(provider)
     _configured = True
     log.info("OpenTelemetry tracing enabled")
