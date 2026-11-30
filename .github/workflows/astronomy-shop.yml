@@ -1,0 +1,84 @@
+name: astronomy-shop
+# Live-mode end-to-end: the OpenTelemetry Astronomy Shop (pinned, minimal profile) generates real traffic, its
+# collector forwards to the Nexus collector -> OpenSearch / Prometheus / Tempo, a fault is switched on through the
+# demo's own flagd feature flags, and Nexus investigates in live mode. Heavy, so it runs on demand, weekly, and
+# when the integration itself changes.
+on:
+  workflow_dispatch:
+  schedule: [{ cron: "17 5 * * 1" }]
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/astronomy-shop.yml
+      - scripts/astronomy_shop.sh
+      - scripts/astronomy_shop_smoke.py
+      - docker-compose.demo.yml
+      - infrastructure/opentelemetry/**
+      - nexus/infrastructure/telemetry/live_stores.py
+permissions: { contents: read }
+concurrency:
+  group: astronomy-shop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  live-mode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # compose interpolation only; throwaway CI values, nothing is published publicly
+      POSTGRES_PASSWORD: ci-only-password
+      NEXUS_JWT_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
+      GRAFANA_ADMIN_PASSWORD: ci-only-grafana
+      DEMO_DIR: external/opentelemetry-demo
+      DEMO_COMPOSE_FILE: docker-compose.minimal.yml
+      FAULT_FLAG: paymentFailure
+      FAULT_VARIANT: "75%"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv -p 3.12 && uv pip install -e ".[dev]"
+      - run: cp .env.example .env && sudo sysctl -w vm.max_map_count=262144 && df -h / && free -g
+      - name: Start the Nexus collector and backends
+        run: |
+          docker compose -f docker-compose.yml -f infrastructure/ci/docker-compose.live.yml \
+            up -d otel-collector opensearch prometheus tempo loki
+          for i in $(seq 1 60); do
+            curl -sf localhost:9200/_cluster/health >/dev/null && curl -sf localhost:9090/-/ready >/dev/null \
+              && curl -sf localhost:3200/ready >/dev/null && break
+            sleep 5
+          done
+      - name: Start the Astronomy Shop (forwarding to Nexus)
+        run: |
+          ./scripts/astronomy_shop.sh up
+          for i in $(seq 1 60); do curl -sf -o /dev/null localhost:8080/ && break; sleep 5; done
+          docker ps --format '{{.Names}}\t{{.Status}}'
+      - name: Baseline traffic from the demo's load generator
+        run: sleep 300
+      - name: Demo telemetry readable through Nexus' live adapters
+        run: .venv/bin/python scripts/astronomy_shop_smoke.py telemetry --minutes 5
+      - name: Switch on the fault via flagd
+        run: |
+          f="$DEMO_DIR/src/flagd/demo.flagd.json"
+          jq --arg k "$FAULT_FLAG" --arg v "$FAULT_VARIANT" '.flags[$k].defaultVariant = $v' "$f" > /tmp/flags.json
+          cat /tmp/flags.json > "$f"
+          echo "FAULT_START=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+          jq --arg k "$FAULT_FLAG" '.flags[$k]' "$f"
+      - name: Let the fault play out
+        run: sleep 300
+      - name: Nexus investigation in live mode
+        env:
+          NEXUS_TELEMETRY_BACKEND: live
+          NEXUS_DATABASE_URL: sqlite+aiosqlite:///./astronomy-smoke.db
+          NEXUS_REDIS_URL: ""
+          NEXUS_OTEL_EXPORTER_ENDPOINT: ""
+          NEXUS_REMEDIATION_EXECUTOR: disabled
+          NEXUS_OPENSEARCH_URL: http://localhost:9200
+          NEXUS_PROMETHEUS_URL: http://localhost:9090
+          NEXUS_TEMPO_URL: http://localhost:3200
+          NEXUS_LOKI_URL: http://localhost:3100
+        run: .venv/bin/python scripts/astronomy_shop_smoke.py investigate --fault-start "$FAULT_START" --expect payment
+      - name: Logs
+        if: always()
+        run: |
+          docker logs --tail 60 otel-collector 2>&1 || true
+          docker logs --tail 30 flagd 2>&1 || true
+          docker compose logs --no-color --tail 40 otel-collector
