@@ -1,0 +1,11 @@
+# CI-only override: publish the observability backends on localhost so scripts/live_stack_smoke.py can drive them.
+# Never use this file on a shared host — OpenSearch runs with its security plugin disabled.
+services:
+  otel-collector:
+    ports: ["127.0.0.1:4318:4318"]
+  opensearch:
+    ports: ["127.0.0.1:9200:9200"]
+  prometheus:
+    ports: ["127.0.0.1:9090:9090"]
+  tempo:
+    ports: ["127.0.0.1:3200:3200"]
