@@ -351,9 +351,15 @@ class TempoTraceStore:
             },
         )
         resp.raise_for_status()
+        # Tempo search returns matching *traces*; fetch them and keep the spans that match the predicates, the same
+        # contract as the SQL and in-memory stores (callers that need whole traces use get_trace).
         spans: list[Span] = []
         for t in resp.json().get("traces", [])[: self.max_traces]:
-            spans.extend(await self.get_trace(tenant_id, t["traceID"]))
+            spans.extend(
+                s
+                for s in await self.get_trace(tenant_id, t["traceID"])
+                if (not service or s.service == service) and (not errors_only or s.status == SpanStatus.ERROR)
+            )
             if len(spans) >= limit:
                 break
         return spans[:limit]

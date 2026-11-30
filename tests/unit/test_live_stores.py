@@ -207,7 +207,10 @@ async def test_tempo_normalises_ids_and_searches_with_traceql():
     pay = next(s for s in spans if s.service == "payment")
     assert pay.parent_span_id == root and pay.status == SpanStatus.OK
     found = await store.find_spans("t", T0, T0 + timedelta(hours=1), service="checkout", errors_only=True)
-    assert seen["q"] == '{ resource.service.name = "checkout" && status = error }' and len(found) == 2
+    assert seen["q"] == '{ resource.service.name = "checkout" && status = error }'
+    # only the spans matching the predicates, not every span of the matching traces
+    assert [(s.service, s.status) for s in found] == [("checkout", SpanStatus.ERROR)]
+    assert len(await store.find_spans("t", T0, T0 + timedelta(hours=1))) == 2
     assert await store.get_trace("t", "0" * 32) == []
     with pytest.raises(ValueError):
         await store.get_trace("t", "not-hex")
