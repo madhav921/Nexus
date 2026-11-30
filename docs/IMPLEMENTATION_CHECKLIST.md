@@ -63,7 +63,9 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 ## Phase 8 — Evaluation and observability
 - [x] Benchmark: 60 standard + 15 hard (signal dropout) + 5 healthy controls; 3 approaches; JSON + Markdown report
 - [x] OpenTelemetry spans for agents/tools/LLM; Langfuse via OTLP
-- [~] Langfuse compose profile and OTLP export wiring — trace export not yet observed in a running Langfuse
+- [x] Langfuse compose profile (v3: web + worker, ClickHouse, MinIO) and OTLP export — `scripts/langfuse_smoke.py` in the
+      live-backends workflow runs a demo investigation and reads the trace (agent + tool observations) back via the
+      Langfuse public API (green on GitHub; the old v2 profile had no OTLP endpoint)
 - [ ] DeepEval / Ragas semantic evaluations (only when LLM credentials are available)
 - [x] evaluation.yml workflow publishing reports as artifacts — green on GitHub
 
