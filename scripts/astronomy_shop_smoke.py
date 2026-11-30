@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import sys
 from datetime import UTC, datetime, timedelta
@@ -89,6 +90,10 @@ async def investigate(fault_start: datetime, before_min: int, expect: str | None
         rt = c.engine.runtime("demo", "astronomy-smoke", "admin", "astronomy-shop-smoke")
         out = await c.engine.start(inc, rt, "astronomy-shop-smoke")
         report = out["report"]
+        evidence = out.get("evidence") or {}
+        print(f"evidence collected: {len(evidence)} items")
+        for eid, item in list(evidence.items())[:40]:
+            print(f"  {eid}: {json.dumps(item, default=str)[:300]}")
         print(report_markdown({**report, "remediation": out.get("remediation")}, out.get("evidence")))
     finally:
         await c.close()

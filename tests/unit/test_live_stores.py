@@ -139,6 +139,38 @@ async def test_opensearch_query_matches_any_schema_and_never_uses_query_string()
     assert mm["fields"] == ["message", "body", "alert.signature"] and mm["query"] == 'timeout" OR *:*'
 
 
+async def test_opensearch_pages_with_search_after_beyond_the_result_window():
+    bodies: list[dict[str, Any]] = []
+
+    def hit(i: int) -> dict[str, Any]:
+        src = {**CANONICAL_HIT["_source"], "message": f"line {i}"}
+        return {**CANONICAL_HIT, "_id": str(i), "_source": src, "sort": [i, i]}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        bodies.append(body)
+        if body["size"] > 10_000:
+            return httpx.Response(400, json={"error": "Result window is too large"})
+        start = body.get("search_after", [-1])[0] + 1
+        n = min(body["size"], 12_500 - start)
+        return httpx.Response(200, json={"hits": {"hits": [hit(i) for i in range(start, start + n)]}})
+
+    store = OpenSearchLogStore("http://os", "nexus-logs-*", client=_client(handler))
+    q = LogQuery(tenant_id="t", start=T0, end=T0 + timedelta(hours=1), limit=20_000)
+    events = await store.search_logs(q)
+    assert len(events) == 12_500 and events[-1].message == "line 12499"
+    assert [b["size"] for b in bodies] == [10_000, 10_000] and bodies[1]["search_after"] == [9_999, 9_999]
+    # a limit inside one page stops after one request
+    bodies.clear()
+    assert len(await store.search_logs(q.model_copy(update={"limit": 50}))) == 50 and len(bodies) == 1
+
+    def failing(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "bad mapping"})
+
+    with pytest.raises(httpx.HTTPStatusError, match="bad mapping"):
+        await OpenSearchLogStore("http://os", "x", client=_client(failing)).search_logs(q)
+
+
 async def test_prometheus_parses_series_skips_nan_and_rejects_unsafe_labels():
     seen: dict[str, str] = {}
 

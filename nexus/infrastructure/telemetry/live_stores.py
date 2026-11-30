@@ -119,6 +119,9 @@ def _any_terms(logical: str, values: list[str]) -> dict[str, Any]:
     return {"bool": {"should": should, "minimum_should_match": 1}}
 
 
+OPENSEARCH_PAGE = 10_000  # OpenSearch's default index.max_result_window
+
+
 class OpenSearchLogStore:
     def __init__(
         self,
@@ -171,15 +174,33 @@ class OpenSearchLogStore:
                 }
             )
         return {
-            "size": q.limit,
-            "sort": [{"@timestamp": "asc"}],
+            "size": min(q.limit, OPENSEARCH_PAGE),
+            "sort": [{"@timestamp": "asc"}, {"_doc": "asc"}],
             "query": {"bool": {"filter": filters, "must": must}},
         }
 
     async def search_logs(self, query: LogQuery) -> list[CanonicalEvent]:
-        resp = await self.client.post(f"/{self.index}/_search", json=self.build_query(query))
-        resp.raise_for_status()
-        return [opensearch_hit_to_event(h) for h in resp.json().get("hits", {}).get("hits", [])]
+        """Page with ``search_after``: OpenSearch rejects ``size`` above ``index.max_result_window`` (10k)."""
+        body = self.build_query(query)
+        hits: list[dict[str, Any]] = []
+        while True:
+            resp = await self.client.post(f"/{self.index}/_search", json=body)
+            if resp.is_error:
+                raise httpx.HTTPStatusError(
+                    f"OpenSearch search failed ({resp.status_code}): {resp.text[:500]}",
+                    request=resp.request,
+                    response=resp,
+                )
+            page = resp.json().get("hits", {}).get("hits", [])
+            hits.extend(page)
+            if len(page) < body["size"] or len(hits) >= query.limit or "sort" not in page[-1]:
+                break
+            body = {
+                **body,
+                "search_after": page[-1]["sort"],
+                "size": min(OPENSEARCH_PAGE, query.limit - len(hits)),
+            }
+        return [opensearch_hit_to_event(h) for h in hits[: query.limit]]
 
     async def health(self) -> dict[str, Any]:
         resp = await self.client.get("/_cluster/health")
