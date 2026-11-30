@@ -31,7 +31,7 @@ services and expected resolution actions.
 - **Retrieval Recall@5** — a retrieved historical incident has the true category.
 - **Completion rate, latency, tokens, cost, remediation verification success.**
 
-## Latest results (2026-11-30T00:40:00.542961+00:00, deterministic, 80 scenarios)
+## Latest results (2026-11-30T08:52:09.831695+00:00, deterministic, 80 scenarios)
 
 | metric | direct_log | rag | nexus |
 |---|---|---|---|
@@ -45,8 +45,8 @@ services and expected resolution actions.
 | retrieval_recall_at_5 | None | 0.787 | 0.973 |
 | investigation_completion_rate | 1.0 | 1.0 | 1.0 |
 | remediation_verification_success | None | None | 0.973 |
-| latency_p50_s | 0.005 | 0.003 | 1.044 |
-| latency_p95_s | 0.014 | 0.004 | 2.58 |
+| latency_p50_s | 0.004 | 0.002 | 0.94 |
+| latency_p95_s | 0.013 | 0.003 | 2.375 |
 | tokens_per_investigation | 0 | 0 | 0 |
 | cost_per_investigation_usd | 0.0 | 0.0 | 0 |
 
