@@ -81,7 +81,7 @@ jobs:
         run: |
           docker ps -a --format '{{.Names}}\t{{.Status}}'
           for c in otel-collector product-catalog recommendation frontend-proxy checkout payment; do
-            echo "== $c"; docker logs --tail 40 "$c" 2>&1 | cut -c1-400 || true
+            echo "== $c"; docker logs --tail 40 "$c" 2>&1 | cut -c1-2000 || true
           done
           docker logs --tail 30 flagd 2>&1 || true
           docker compose logs --no-color --tail 40 otel-collector
