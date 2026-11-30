@@ -10,11 +10,17 @@ DEMO_REF="${DEMO_REF:-2.1.3}"
 DEMO_COMPOSE_FILE="${DEMO_COMPOSE_FILE:-docker-compose.yml}"
 cmd="${1:-up}"
 if [[ "$cmd" == "down" ]]; then
+  docker network disconnect nexus-astronomy-link nexus-otel-collector-1 2>/dev/null || true
   docker compose -f "$DEMO_DIR/$DEMO_COMPOSE_FILE" --project-directory "$DEMO_DIR" down
+  docker network rm nexus-astronomy-link >/dev/null 2>&1 || true
   exit 0
 fi
 [[ -d "$DEMO_DIR" ]] || git clone --depth 1 --branch "$DEMO_REF" https://github.com/open-telemetry/opentelemetry-demo "$DEMO_DIR"
+# docker_stats: the demo's default API version (1.25) is rejected by Docker Engine >= 25 (minimum 1.40).
 cat > "$DEMO_DIR/src/otel-collector/otelcol-config-extras.yml" <<'YAML'
+receivers:
+  docker_stats:
+    api_version: "1.44"
 exporters:
   otlphttp/nexus:
     endpoint: http://nexus-otel-collector-1:4318
@@ -25,6 +31,10 @@ service:
     logs: { exporters: [opensearch, debug, otlphttp/nexus] }
 YAML
 docker compose -f "$DEMO_DIR/$DEMO_COMPOSE_FILE" --project-directory "$DEMO_DIR" up -d
-docker network connect nexus_default otel-collector 2>/dev/null || true
+# Link only the two collectors through a dedicated network. Joining either collector to the other stack's network
+# makes names ambiguous: both stacks have "otel-collector", "opensearch" and "prometheus".
+docker network create nexus-astronomy-link >/dev/null 2>&1 || true
+docker network connect nexus-astronomy-link nexus-otel-collector-1 2>/dev/null || true
+docker network connect nexus-astronomy-link otel-collector 2>/dev/null || true
 echo "Astronomy Shop UI: http://localhost:8080  — its telemetry now also flows to Nexus (NEXUS_TELEMETRY_BACKEND=live)."
 echo "Inject faults with the demo's feature flags (http://localhost:8080/feature) then open an incident in Nexus."
