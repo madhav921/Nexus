@@ -29,6 +29,7 @@ def settings(tmp_path: Path) -> Settings:
         task_backend="inline",
         telemetry_backend="sql",
         investigation_model="",
+        reports_dir=str(tmp_path / "reports"),
     )
 
 

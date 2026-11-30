@@ -230,7 +230,7 @@ class EvaluationService:
                 approaches=tuple(cfg.get("approaches") or ("direct_log", "rag", "nexus")),
                 limit=cfg.get("limit"),
             )
-            write_report(report, cfg.get("out_dir", "reports"))
+            write_report(report, self.c.settings.reports_dir)
             status, results, err = (
                 "completed",
                 {k: v for k, v in report.items() if k != "cases"} | {"cases": report["cases"][:500]},

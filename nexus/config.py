@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     max_request_bytes: int = 2 * 1024 * 1024
     max_upload_bytes: int = 25 * 1024 * 1024
     upload_dir: str = "./data/uploads"
+    reports_dir: str = "./reports"  # evaluation runs write benchmark.json/.md here
     auth_rate_limit_per_minute: int = 20
     api_rate_limit_per_minute: int = 600
 
