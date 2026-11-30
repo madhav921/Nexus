@@ -24,6 +24,24 @@ Ports in `nexus/domain/ports.py`. `SqlTelemetryStore` (indexed by tenant + time,
 interpreted as query syntax), `PrometheusMetricStore` (logical metric → PromQL template with validated label
 values), `TempoTraceStore` (TraceQL search + trace fetch, OTLP base64 IDs normalised).
 
+## Knowledge retrieval
+
+```mermaid
+flowchart LR
+  Q[query + services] --> E[embed]
+  E --> SEM[semantic top-200<br/>pgvector HNSW or Python cosine]
+  Q --> KW[BM25 over tenant rows]
+  SEM --> F[RRF fusion]
+  KW --> F
+  F --> R{NEXUS_RERANKER}
+  R -- none --> OUT[top-k with source attribution]
+  R -- lexical / tei --> RR[re-score top max 20, 4k] --> OUT
+```
+
+Tenant and visibility filters are applied before scoring, so a reranker can only re-order rows the caller may
+see. `lexical` is local and deterministic (IDF-weighted term coverage plus a proximity bonus); `tei:<url>` calls a
+cross-encoder behind a text-embeddings-inference `/rerank` endpoint and falls back to the RRF order on any error.
+
 ## Context limits
 The LLM never receives raw datasets: it sees at most 60 ranked, redacted evidence summaries and 6 hypotheses.
 Tools cap result sizes (logs ≤1000, patterns ≤100, metric points ≤2000, traces ≤1000) and windows (≤72h).

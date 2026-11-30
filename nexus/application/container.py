@@ -22,6 +22,7 @@ from nexus.infrastructure.telemetry.live_stores import (
 )
 from nexus.infrastructure.telemetry.sql_store import SqlTelemetryStore
 from nexus.knowledge.base import KnowledgeBase, SqlKnowledgeStore
+from nexus.knowledge.rerank import TEIReranker, build_reranker
 from nexus.providers.registry import ModelRegistry
 from nexus.remediation.service import ActionExecutor, DisabledExecutor, DockerExecutor
 from nexus.simulation.topology import edges as demo_edges
@@ -108,7 +109,10 @@ async def build_container(settings: Settings, create_tables: bool | None = None)
     store = SqlTelemetryStore(db)
     gateway = _gateway(settings, store)
     models = ModelRegistry(settings)
-    knowledge = KnowledgeBase(SqlKnowledgeStore(db), models.embedder)
+    reranker = build_reranker(settings.reranker)
+    if isinstance(reranker, TEIReranker):
+        stack.push_async_callback(reranker.client.aclose)
+    knowledge = KnowledgeBase(SqlKnowledgeStore(db), models.embedder, reranker)
     audit = DbAudit(db)
     executor: ActionExecutor = DisabledExecutor()
     if settings.remediation_executor == "docker":

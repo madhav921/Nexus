@@ -41,7 +41,8 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 - [x] Seed runbooks and synthetic historical incidents
 - [x] pgvector ANN index + SQL-side similarity on PostgreSQL (migration 0002 HNSW partial indexes; scores match
       Python cosine and EXPLAIN shows the index, tested on PG16 + pgvector)
-- [ ] Optional reranker
+- [x] Optional reranker (`NEXUS_RERANKER`: `lexical` local IDF-coverage + proximity, or `tei:<url>` cross-encoder via
+      text-embeddings-inference `/rerank`, falls back to RRF order on error; unit-tested incl. mocked TEI)
 
 ## Phase 6 — Network security
 - [x] Zeek (JSON/TSV), Suricata eve.json, CIC-IDS2017 adapters

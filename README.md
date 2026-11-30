@@ -48,7 +48,8 @@ receipts. Nexus separates **observed facts**, **derived correlations**, **AI-gen
 - **Typed tools + MCP server** — 15 validated, role-checked, budgeted, time-limited, audited diagnostic tools used by
   the agents and exposed to external MCP clients. No shell, raw SQL or arbitrary HTTP.
 - **Historical intelligence** — hybrid retrieval (pgvector/cosine + BM25, fused with RRF) over runbooks,
-  postmortems and past incidents, with source attribution.
+  postmortems and past incidents, with source attribution and an optional second-stage reranker
+  (`NEXUS_RERANKER=lexical` locally, or `tei:<url>` for a cross-encoder served by text-embeddings-inference).
 - **Safe remediation** — allowlisted actions with risk, preconditions and expected result; admin approval required;
   simulation and allowlisted-Docker executors; verification against baseline and failure-signature rates.
 - **Security** — Argon2id, short-lived JWT + rotating refresh tokens with reuse detection, RBAC (admin/user/viewer),

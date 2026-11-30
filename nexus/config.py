@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     # Edges observed in traces are always added on top of this.
     static_topology: str = "astronomy-shop"
 
+    # Optional second-stage reranker for knowledge retrieval: none | lexical | tei:<url>
+    reranker: str = "none"
+
     # Agent budgets
     max_investigation_iterations: int = 2
     max_tool_calls: int = 60

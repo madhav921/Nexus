@@ -22,6 +22,7 @@ from nexus.domain.investigation import SimilarIncident
 from nexus.infrastructure.db.models import HistoricalIncident, KnowledgeChunk, KnowledgeDocument
 from nexus.infrastructure.db.session import Database
 from nexus.infrastructure.db.vector_search import cosine_distance
+from nexus.knowledge.rerank import NoopReranker, Reranker
 from nexus.knowledge.retrieval import bm25_scores, chunk_text, cosine, rrf
 from nexus.providers.interfaces import EmbeddingProvider
 
@@ -36,6 +37,7 @@ class RetrievedChunk(BaseModel):
     score: float
     semantic_score: float
     keyword_score: float
+    rerank_score: float | None = None
     services: list[str] = Field(default_factory=list)
 
 
@@ -101,12 +103,16 @@ class KnowledgeStore(Protocol):
 
 
 SEMANTIC_CANDIDATES = 200
+RERANK_CANDIDATES = 20
 
 
 class KnowledgeBase:
-    def __init__(self, store: KnowledgeStore, embedder: EmbeddingProvider) -> None:
+    def __init__(
+        self, store: KnowledgeStore, embedder: EmbeddingProvider, reranker: Reranker | None = None
+    ) -> None:
         self.store = store
         self.embedder = embedder
+        self.reranker: Reranker = reranker or NoopReranker()
 
     async def add_document(
         self,
@@ -153,7 +159,7 @@ class KnowledgeBase:
         kind: Literal["chunks", "incidents"],
         tenant_id: str,
         include_admin: bool = False,
-    ) -> list[tuple[_Row, float, float, float]]:
+    ) -> list[tuple[_Row, float, float, float, float | None]]:
         if not rows:
             return []
         qv = (await self.embedder.embed([query]))[0]
@@ -169,8 +175,18 @@ class KnowledgeBase:
         sem_rank = sorted(range(len(rows)), key=lambda i: -sem[i])[:50]
         kw_rank = [i for i in sorted(range(len(rows)), key=lambda i: -kw[i]) if kw[i] > 0][:50]
         fused = rrf([sem_rank, kw_rank])
-        best = sorted(fused, key=lambda i: -fused[i])[:k]
-        return [(rows[i], round(fused[i], 5), round(sem[i], 4), round(kw[i], 3)) for i in best]
+        ranked = sorted(fused, key=lambda i: -fused[i])
+        rerank: dict[int, float] = {}
+        if not isinstance(self.reranker, NoopReranker):
+            pool = ranked[: max(RERANK_CANDIDATES, k * 4)]
+            scores = await self.reranker.score(query, [rows[i].text for i in pool])
+            if scores is not None and len(scores) == len(pool):
+                rerank = dict(zip(pool, scores, strict=True))
+                ranked = sorted(pool, key=lambda i: (-rerank[i], -fused[i])) + ranked[len(pool) :]
+        return [
+            (rows[i], round(fused[i], 5), round(sem[i], 4), round(kw[i], 3), rerank.get(i))
+            for i in ranked[:k]
+        ]
 
     async def search_runbooks(
         self,
@@ -202,9 +218,10 @@ class KnowledgeBase:
                 score=score,
                 semantic_score=s,
                 keyword_score=kw,
+                rerank_score=rr,
                 services=r.meta.get("services") or [],
             )
-            for r, score, s, kw in await self._hybrid(rows, query, k, "chunks", tenant_id, include_admin)
+            for r, score, s, kw, rr in await self._hybrid(rows, query, k, "chunks", tenant_id, include_admin)
         ]
 
     async def search_incidents(
@@ -219,9 +236,10 @@ class KnowledgeBase:
                 root_cause_category=r.meta.get("category"),
                 resolution=r.meta.get("resolution"),
                 score=score,
-                source=f"historical_incidents/{r.meta['ref']} (semantic={s}, keyword={kw})",
+                source=f"historical_incidents/{r.meta['ref']} (semantic={s}, keyword={kw}"
+                + (f", rerank={round(rr, 4)})" if rr is not None else ")"),
             )
-            for r, score, s, kw in results
+            for r, score, s, kw, rr in results
         ]
 
 
