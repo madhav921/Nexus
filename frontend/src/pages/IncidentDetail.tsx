@@ -4,7 +4,10 @@ import { api, post, streamEvents, type Action, type Evidence, type Hypothesis, t
 import { Badge, Card, ErrorBox, KIND_LABEL, fmt, useApi } from "../components";
 import Topology from "./Topology";
 
-interface Investigation { id: string; status: string; stage: string | null; tool_calls: number; mode: string; error: string | null }
+interface Investigation {
+  id: string; status: string; stage: string | null; tool_calls: number; mode: string; error: string | null;
+  attempts: number; created_at: string; finished_at: string | null;
+}
 const TABS = ["Overview", "Hypotheses", "Timeline", "Evidence", "Topology", "Remediation"] as const;
 
 export default function IncidentDetail() {
@@ -70,9 +73,10 @@ export default function IncidentDetail() {
           )}
           {tab === "Evidence" && <EvidenceExplorer items={evidence.data?.items ?? []} />}
           {tab === "Topology" && inc.data && <Topology start={inc.data.window_start} end={inc.data.window_end} affected={r.affected_services} root={r.top_hypothesis?.component ?? null} />}
-          {tab === "Remediation" && <Remediation r={r} onChange={() => setTick((t) => t + 1)} />}
+          {tab === "Remediation" && <Remediation r={r} awaiting={latest?.status === "awaiting_approval"} onChange={() => setTick((t) => t + 1)} />}
         </>
       )}
+      {(invs.data?.length ?? 0) > 0 && <History items={invs.data ?? []} />}
     </>
   );
 }
@@ -124,14 +128,30 @@ function EvidenceExplorer({ items }: { items: Evidence[] }) {
   );
 }
 
-function Remediation({ r, onChange }: { r: Report; onChange: () => void }) {
+function History({ items }: { items: Investigation[] }) {
+  return (
+    <Card title={`Investigation history (${items.length})`}>
+      <table><thead><tr><th>Started</th><th>Finished</th><th>Status</th><th>Stage</th><th>Mode</th><th>Tool calls</th><th>Attempts</th><th>Error</th></tr></thead><tbody>
+        {items.map((i) => (
+          <tr key={i.id} data-testid="investigation-row"><td>{fmt(i.created_at)}</td><td>{i.finished_at ? fmt(i.finished_at) : "—"}</td><td><Badge value={i.status} /></td>
+            <td className="muted">{i.stage ?? "—"}</td><td>{i.mode}</td><td>{i.tool_calls}</td><td>{i.attempts}</td><td className="muted">{i.error ?? ""}</td></tr>
+        ))}</tbody></table>
+    </Card>
+  );
+}
+
+function Remediation({ r, awaiting, onChange }: { r: Report; awaiting: boolean; onChange: () => void }) {
   const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const decide = async (a: Action, approve: boolean) => {
+    setBusy(true);
     try {
       await api(`/api/v1/remediations/${a.action_id}/${approve ? "approve" : "reject"}`, { method: "POST", body: JSON.stringify({ reason: "decided in UI" }) });
       onChange();
     } catch (e) {
       setErr((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
   const actions = r.remediation?.actions ?? [];
@@ -139,11 +159,14 @@ function Remediation({ r, onChange }: { r: Report; onChange: () => void }) {
     <Card title="Remediation plan — every action requires explicit approval (admin)">
       <ErrorBox error={err} />
       {r.remediation?.notes.map((n) => <p key={n} className="muted">{n}</p>)}
+      {awaiting
+        ? <p className="muted">The first approval resumes the investigation; actions still undecided then expire and are never executed.</p>
+        : <p className="muted">The investigation is not awaiting approval, so these actions can no longer be decided here.</p>}
       <table><thead><tr><th>Action</th><th>Target</th><th>Risk</th><th>Preconditions</th><th>Expected result</th><th>Approval</th><th>Execution</th><th /></tr></thead><tbody>
         {actions.map((a) => (
           <tr key={a.action_id}><td>{a.action_type}</td><td>{a.target}</td><td><Badge value={a.risk} /></td><td>{a.preconditions.join("; ")}</td><td>{a.expected_result}</td>
             <td><Badge value={a.approval_status} /></td><td><Badge value={a.execution_status} /></td>
-            <td>{a.approval_status === "pending" && <div className="row"><button onClick={() => decide(a, true)}>Approve</button><button className="secondary" onClick={() => decide(a, false)}>Reject</button></div>}</td></tr>
+            <td>{awaiting && a.approval_status === "pending" && <div className="row"><button disabled={busy} onClick={() => decide(a, true)}>Approve</button><button className="secondary" disabled={busy} onClick={() => decide(a, false)}>Reject</button></div>}</td></tr>
         ))}</tbody></table>
       {r.verification && <p><b>Verification:</b> <Badge value={r.verification.outcome} /> {r.verification.summary}</p>}
     </Card>

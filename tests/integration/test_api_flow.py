@@ -40,9 +40,14 @@ async def test_full_incident_lifecycle(client, services):
         f"/api/v1/remediations/{actions[0]['action_id']}/approve", json={"reason": "go"}, headers=auth(h)
     )
     assert r.status_code == 200, r.text
+    # approving resumes the investigation; the remaining actions expire and can no longer be decided
     for a in actions[1:]:
         r = await client.post(f"/api/v1/remediations/{a['action_id']}/reject", json={}, headers=auth(h))
-        assert r.status_code == 200
+        assert r.status_code == 409, r.text
+        rec = (await client.get(f"/api/v1/remediations/{a['action_id']}", headers=auth(h))).json()
+        assert rec["approval_status"] == "expired" and rec["execution_status"] == "not_started"
+    pending = (await client.get("/api/v1/remediations?status=pending", headers=auth(h))).json()
+    assert all(p["incident_id"] != incident["id"] for p in pending)
 
     inc = await wait_for(client, f"/api/v1/incidents/{incident['id']}", h, {"resolved", "unresolved"})
     assert inc["status"] == "resolved"

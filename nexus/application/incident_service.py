@@ -8,7 +8,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 
 from nexus.application.auth_service import Principal
 from nexus.application.container import Container
@@ -621,6 +621,15 @@ class RemediationService:
                     resume_id = inv.id
                     inv.status = (
                         "remediating"  # claimed in the same transaction: later decisions won't resume twice
+                    )
+                    # the resumed run only executes what was approved by now; the rest can no longer be decided
+                    await s.execute(
+                        update(RemediationActionRecord)
+                        .where(
+                            RemediationActionRecord.investigation_id == rec.investigation_id,
+                            RemediationActionRecord.approval_status == ApprovalStatus.PENDING.value,
+                        )
+                        .values(approval_status=ApprovalStatus.EXPIRED.value)
                     )
             row = rec
         await self.c.audit.record(

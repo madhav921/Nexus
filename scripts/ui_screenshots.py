@@ -56,6 +56,15 @@ async def main(base: str, chrome: str | None, out: str) -> None:
             if await page.get_by_text("Verification:").count():
                 break
         await page.screenshot(path=f"{out}/remediation-verified.png", full_page=True)
+        # once the investigation has resumed/finished no action can be decided any more
+        if (
+            await page.get_by_role("button", name="Approve").count()
+            or await page.get_by_role("button", name="Reject").count()
+        ):
+            raise SystemExit("approve/reject buttons still shown after the investigation resumed")
+        await page.get_by_text("Investigation history (1)").wait_for()
+        if await page.get_by_test_id("investigation-row").count() != 1:
+            raise SystemExit("investigation history list missing")
         for path, name in (
             ("/", "dashboard"),
             ("/incidents", "incidents"),

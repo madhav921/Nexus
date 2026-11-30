@@ -74,7 +74,8 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 - [~] Kafka profile + consumer (`nexus/ingestion/kafka_consumer.py`) — message parsing unit-tested; broker run pending
 - [x] GitHub Actions: ci, integration, evaluation and security (incl. Trivy) are green — Trivy's last finding was the
       setuptools 70.3.0 vendored inside pip; pip is now removed from the runtime image
-- [ ] UI: hide approve buttons once an investigation has resumed/finished; show investigation history list
+- [x] UI: hide approve buttons once an investigation has resumed/finished; show investigation history list (undecided
+      actions now expire server-side on resume; asserted by tests and by scripts/ui_screenshots.py)
 - [x] integration.yml (Postgres + Redis, migrations, API, workflow, Celery smoke) — green on GitHub
 - [~] security.yml (pip-audit, npm audit, gitleaks, bandit, trivy) green on GitHub; docker-publish.yml (GHCR) runs on the
       first `v*` tag, not yet triggered

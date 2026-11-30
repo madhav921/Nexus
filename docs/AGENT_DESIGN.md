@@ -47,7 +47,8 @@ and LLM token budget all fail soft: the report states what could not be checked.
 ## Human in the loop
 `approval` calls LangGraph `interrupt()` with the proposed actions. Resume values are filtered to known action IDs
 and `approved|rejected`; anything else is ignored. Only admins can decide via the API. The investigation resumes on
-the first approval (undecided actions are never executed) or when everything is rejected.
+the first approval or when everything is rejected; actions still undecided at that moment are marked `expired`
+(never executed, no longer decidable), and the UI hides the approve/reject controls.
 
 ## LLM usage
 - Triage: classification with a structured schema (`LlmTriage`); used only if deterministic triage found nothing.

@@ -24,7 +24,8 @@ const TONE: Record<string, string> = {
   unresolved: "bad", not_recovered: "bad", awaiting_approval: "warn", pending: "warn", investigating: "info",
   high: "good", medium: "info", low: "warn", insufficient: "muted", rejected: "muted", supported: "good",
   needs_evidence: "warn", approved: "good", succeeded: "good", failed: "bad", partial: "warn", ok: "good",
-  error: "bad", disabled: "muted", unreachable: "bad", degraded: "warn",
+  error: "bad", disabled: "muted", unreachable: "bad", degraded: "warn", completed: "good", running: "info",
+  queued: "info", remediating: "info", cancelled: "muted", expired: "muted",
 };
 
 export function Badge({ value }: { value: string | null | undefined }) {

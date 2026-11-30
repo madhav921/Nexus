@@ -207,6 +207,7 @@ class ApprovalStatus(StrEnum):
     APPROVED = "approved"
     REJECTED = "rejected"
     NOT_REQUIRED = "not_required"
+    EXPIRED = "expired"  # left undecided when the investigation resumed; never executed
 
 
 class ExecutionStatus(StrEnum):

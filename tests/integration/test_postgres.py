@@ -10,6 +10,7 @@ import uuid
 import pytest
 
 from nexus.application.auth_service import Principal
+from nexus.application.errors import ConflictError
 from nexus.config import Settings
 
 PG = os.environ.get("NEXUS_TEST_POSTGRES_URL")
@@ -48,8 +49,8 @@ async def test_investigation_on_postgres_with_checkpoints_and_pgvector(migrated:
         _, resume_id = await svc.remediation.decide(admin, action_id, True)
         assert resume_id == inv.id  # the first approval resumes the investigation
         for a in inc.report["remediation"]["actions"][1:]:
-            _, again = await svc.remediation.decide(admin, a["action_id"], False)
-            assert again is None  # already claimed; no double resume
+            with pytest.raises(ConflictError):  # expired when the first approval claimed the resume
+                await svc.remediation.decide(admin, a["action_id"], False)
         status = await svc.investigations.run(
             inv.id, resume_value={"decisions": await svc.remediation.decisions(inv.id)}, resume=True
         )
