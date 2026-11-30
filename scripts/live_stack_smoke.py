@@ -7,7 +7,7 @@ Run against the compose observability stack with its ports published on localhos
         up -d otel-collector opensearch prometheus tempo loki
     python scripts/live_stack_smoke.py
 
-It emits synthetic-but-real OTLP traces and logs for a two-service call (checkout -> payment, with injected
+It emits synthetic-but-real OTLP traces and logs for a two-service call (checkout-api -> payment, with injected
 errors), waits for the backends to index them, then reads them back exclusively through Nexus' adapters
 (``OpenSearchLogStore``, ``PrometheusMetricStore``, ``TempoTraceStore``). Exit code 0 only if every check passes.
 """
@@ -77,7 +77,7 @@ def make_trace(error: bool) -> tuple[str, dict[str, Any]]:
     payload = {
         "resourceSpans": [
             {
-                "resource": _resource("checkout"),
+                "resource": _resource("checkout-api"),
                 "scopeSpans": [{"spans": [span(root, None, "POST /checkout", now, 420 if error else 40, 2)]}],
             },
             {
@@ -101,7 +101,7 @@ def make_logs(trace_id: str, error: bool) -> dict[str, Any]:
     return {
         "resourceLogs": [
             {
-                "resource": _resource("checkout"),
+                "resource": _resource("checkout-api"),
                 "scopeLogs": [
                     {
                         "logRecords": [
@@ -177,14 +177,14 @@ async def main() -> int:
     traces = TempoTraceStore(TEMPO)
     try:
         q = LogQuery(
-            tenant_id="ci", start=start, end=end, services=["checkout"], text=f"timeout run={RUN_ID}"
+            tenant_id="ci", start=start, end=end, services=["checkout-api"], text=f"timeout run={RUN_ID}"
         )
         events = await wait_for("opensearch", lambda: logs.search_logs(q)) or []
         print(
             f"opensearch: {len(events)} matching events; first={events[0].model_dump_json() if events else None}"
         )
         results["opensearch.search_by_service_and_text"] = bool(events) and all(
-            e.service == "checkout" and "timeout" in e.message for e in events
+            e.service == "checkout-api" and "timeout" in e.message for e in events
         )
         results["opensearch.severity_and_trace_parsed"] = bool(events) and all(
             e.severity == Severity.ERROR and e.trace_id in error_traces for e in events
@@ -196,10 +196,10 @@ async def main() -> int:
         )
 
         rate = await wait_for(
-            "prometheus", lambda: metrics.query_metric("ci", "request_rate", start, end, "checkout")
+            "prometheus", lambda: metrics.query_metric("ci", "request_rate", start, end, "checkout-api")
         )
-        err = await metrics.query_metric("ci", "error_rate", start, end, "checkout")
-        p99 = await metrics.query_metric("ci", "latency_p99_ms", start, end, "checkout")
+        err = await metrics.query_metric("ci", "error_rate", start, end, "checkout-api")
+        p99 = await metrics.query_metric("ci", "latency_p99_ms", start, end, "checkout-api")
         print(
             f"prometheus: request_rate={len(rate or [])} pts (max {max((p.value for p in rate or []), default=0):.3f}),"
             f" error_rate max={max((p.value for p in err), default=0):.3f}, p99 max={max((p.value for p in p99), default=0):.1f}"
@@ -211,14 +211,14 @@ async def main() -> int:
         tid = error_traces[0]
         spans = await wait_for("tempo.get_trace", lambda: traces.get_trace("ci", tid)) or []
         print(f"tempo: trace {tid} -> {[(s.service, s.name, s.status.value) for s in spans]}")
-        results["tempo.get_trace"] = {s.service for s in spans} == {"checkout", "payment"} and all(
+        results["tempo.get_trace"] = {s.service for s in spans} == {"checkout-api", "payment"} and all(
             s.trace_id == tid for s in spans
         )
         results["tempo.parent_child"] = any(s.parent_span_id for s in spans if s.service == "payment")
         found = (
             await wait_for(
                 "tempo.find_spans",
-                lambda: traces.find_spans("ci", start, end, service="checkout", errors_only=True),
+                lambda: traces.find_spans("ci", start, end, service="checkout-api", errors_only=True),
             )
             or []
         )

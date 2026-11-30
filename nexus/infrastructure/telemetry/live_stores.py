@@ -15,44 +15,108 @@ from nexus.domain.ports import LogQuery
 from nexus.domain.telemetry import CanonicalEvent, EventType, MetricPoint, Severity, Span, SpanStatus
 
 
+def _get(d: Any, path: str) -> Any:
+    """Look up a dotted path, accepting both nested objects and literal dotted keys (``{"service.name": ..}``)."""
+    if not isinstance(d, dict):
+        return None
+    if path in d:
+        return d[path]
+    parts = path.split(".")
+    for i in range(len(parts) - 1, 0, -1):
+        head = ".".join(parts[:i])
+        if head in d:
+            found = _get(d[head], ".".join(parts[i:]))
+            if found is not None:
+                return found
+    return None
+
+
 def _first(d: dict[str, Any], *paths: str) -> Any:
     for path in paths:
-        cur: Any = d
-        for part in path.split("."):
-            if isinstance(cur, dict) and part in cur:
-                cur = cur[part]
-            else:
-                cur = None
-                break
-        if cur not in (None, ""):
+        cur = _get(d, path)
+        if cur not in (None, "") and not isinstance(cur, dict | list):
             return cur
     return None
+
+
+# OpenSearch documents come in two shapes: Nexus' canonical fields (Fluent Bit, the Nexus exporter) and the
+# OTel Collector opensearch exporter's SS4O layout (body, severity.{text,number}, resource.service.name, traceId).
+# Each logical field maps to the paths it may live at; queries match any of them.
+FIELD_ALIASES: dict[str, tuple[str, ...]] = {
+    "service": ("service", "attributes.service", "resource.service.name"),
+    "host": ("host", "host.name", "resource.host.name"),
+    "source": ("source", "attributes.source"),
+    "trace_id": ("trace_id", "traceId"),
+    "message": ("message", "body"),
+}
+
+# OTel SeverityNumber ranges (1-4 TRACE ... 21-24 FATAL) -> Nexus severities, and the lowest number per severity.
+_OTEL_SEVERITY_FLOOR = {
+    Severity.TRACE: 1,
+    Severity.DEBUG: 5,
+    Severity.INFO: 9,
+    Severity.WARNING: 13,
+    Severity.ERROR: 17,
+    Severity.CRITICAL: 21,
+}
+
+
+def otel_severity(number: int) -> Severity:
+    for sev in sorted(_OTEL_SEVERITY_FLOOR, reverse=True):
+        if number >= _OTEL_SEVERITY_FLOOR[sev]:
+            return sev
+    return Severity.TRACE
+
+
+def _hit_severity(src: dict[str, Any]) -> Severity | None:
+    sev = src.get("severity")
+    if isinstance(sev, dict):
+        text, number = sev.get("text"), sev.get("number")
+        if isinstance(text, str) and text:
+            return Severity.parse(text)
+        return otel_severity(int(number)) if isinstance(number, int) else None
+    if isinstance(sev, str | int) and not isinstance(sev, bool):
+        return Severity.parse(sev)
+    if isinstance(src.get("severity_num"), int):
+        return Severity.parse(int(src["severity_num"]))
+    level = _first(src, "severityText", "level", "log.level")
+    return Severity.parse(level) if isinstance(level, str) else None
 
 
 def opensearch_hit_to_event(hit: dict[str, Any]) -> CanonicalEvent:
     src = hit.get("_source", {})
     ts = _first(src, "@timestamp", "timestamp", "time", "observedTimestamp")
-    sev = _first(src, "severity", "severityText", "severity.text", "level", "log.level")
+    attrs = src.get("attributes") if isinstance(src.get("attributes"), dict) else {}
     return CanonicalEvent(
         event_id=_first(src, "event_id") or "",
         timestamp=datetime.fromisoformat(str(ts).replace("Z", "+00:00")) if ts else datetime.now(UTC),
-        source=_first(src, "source") or "opensearch",
+        source=_first(src, *FIELD_ALIASES["source"]) or "opensearch",
         environment=_first(src, "environment", "resource.deployment.environment"),
-        host=_first(src, "host", "host.name", "resource.host.name"),
-        service=_first(src, "service", "service.name", "resource.service.name", "resource.service@name"),
-        severity=Severity.parse(sev) if isinstance(sev, str | int) else None,
+        host=_first(src, *FIELD_ALIASES["host"]),
+        service=_first(src, *FIELD_ALIASES["service"]),
+        severity=_hit_severity(src),
         event_type=EventType(src["event_type"])
         if src.get("event_type") in EventType._value2member_map_
         else EventType.LOG,
-        message=str(_first(src, "message", "body", "log") or ""),
-        trace_id=_first(src, "trace_id", "traceId"),
+        message=str(_first(src, *FIELD_ALIASES["message"], "log") or ""),
+        trace_id=_first(src, *FIELD_ALIASES["trace_id"]),
         span_id=_first(src, "span_id", "spanId"),
-        src_ip=_first(src, "src_ip", "id.orig_h", "src_ip"),
+        src_ip=_first(src, "src_ip", "id.orig_h"),
         dst_ip=_first(src, "dst_ip", "id.resp_h"),
         community_id=_first(src, "community_id"),
-        attributes=src.get("attributes", {}) if isinstance(src.get("attributes"), dict) else {},
+        attributes={k: v for k, v in attrs.items() if isinstance(v, str | int | float | bool)},
         raw_ref=f"opensearch:{hit.get('_index')}/{hit.get('_id')}",
     )
+
+
+def _any_terms(logical: str, values: list[str]) -> dict[str, Any]:
+    """Exact match on any alias; ``.keyword`` covers dynamically mapped text fields, the bare path keyword ones."""
+    should = [
+        {"terms": {f"{path}{suffix}": values}}
+        for path in FIELD_ALIASES[logical]
+        for suffix in ("", ".keyword")
+    ]
+    return {"bool": {"should": should, "minimum_should_match": 1}}
 
 
 class OpenSearchLogStore:
@@ -74,19 +138,38 @@ class OpenSearchLogStore:
             {"range": {"@timestamp": {"gte": q.start.isoformat(), "lte": q.end.isoformat()}}}
         ]
         if q.services:
-            filters.append({"terms": {"service": q.services}})
+            filters.append(_any_terms("service", q.services))
         if q.hosts:
-            filters.append({"terms": {"host": q.hosts}})
+            filters.append(_any_terms("host", q.hosts))
         if q.trace_id:
-            filters.append({"term": {"trace_id": q.trace_id}})
+            filters.append(_any_terms("trace_id", [q.trace_id]))
         if q.sources:
-            filters.append({"terms": {"source": q.sources}})
+            filters.append(_any_terms("source", q.sources))
         if q.min_severity is not None:
-            filters.append({"range": {"severity_num": {"gte": int(q.min_severity)}}})
+            floor = Severity(q.min_severity)
+            filters.append(
+                {
+                    "bool": {
+                        "should": [
+                            {"range": {"severity_num": {"gte": int(floor)}}},
+                            {"range": {"severity.number": {"gte": _OTEL_SEVERITY_FLOOR[floor]}}},
+                        ],
+                        "minimum_should_match": 1,
+                    }
+                }
+            )
         must: list[dict[str, Any]] = []
         if q.text:
             # match query: text is treated as data, never as query_string syntax
-            must.append({"match": {"message": {"query": q.text, "operator": "and"}}})
+            must.append(
+                {
+                    "multi_match": {
+                        "query": q.text,
+                        "fields": list(FIELD_ALIASES["message"]),
+                        "operator": "and",
+                    }
+                }
+            )
         return {
             "size": q.limit,
             "sort": [{"@timestamp": "asc"}],
