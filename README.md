@@ -308,8 +308,9 @@ deployment; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for a production checkl
 ## 16. Limitations
 
 - The benchmark is synthetic (see above). Real-world accuracy has not been measured on labelled production incidents.
-- Live OpenSearch/Prometheus/Tempo adapters are unit-tested against recorded API shapes; the full Astronomy Shop
-  live-mode loop has not yet been run end-to-end in CI (Docker Hub was not reachable from the build environment).
+- Live OpenSearch/Prometheus/Tempo adapters, Fluent Bit network shipping and the Kafka consumer are exercised against
+  real containers in the `live-backends` workflow, with synthetic OTLP/Zeek/Suricata input. The full Astronomy Shop
+  live-mode loop (real application traffic + fault flags) has not yet been run end-to-end.
 - Hypothesis scores are heuristic evidence weights, not calibrated probabilities.
 - The Docker remediation executor only supports restarts of allowlisted containers; other actions are recommendations.
 - On PostgreSQL the semantic leg runs in SQL (pgvector `<=>`, HNSW partial indexes for 384/768/1024/1536 dims);

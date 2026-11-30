@@ -17,9 +17,12 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 - [x] Canonical event schema, quarantine of malformed records
 - [x] OTLP/JSON ingestion (adapter + `/api/v1/ingest/otlp/*` receiver)
 - [x] OpenSearch / Prometheus / Tempo read adapters (unit-tested with mocked HTTP)
-- [~] docker-compose observability stack: OTel Collector, OpenSearch, Prometheus, Grafana, Tempo, Loki, Fluent Bit — configs written and compose validated; not yet run
+- [x] docker-compose observability stack: OTel Collector, OpenSearch, Prometheus, Grafana, Tempo, Loki, Fluent Bit — run
+      by the live-backends workflow (green on GitHub); Grafana datasources/dashboard provisioning asserted; Loki is
+      started and receives collector logs but its read path is not asserted (Nexus does not read from Loki)
 - [~] Astronomy Shop profile (`docker-compose.demo.yml` + `scripts/astronomy_shop.sh`) — live-mode smoke test not yet run
-- [ ] Live adapters verified against running OpenSearch/Prometheus/Tempo containers
+- [x] Live adapters verified against running OpenSearch/Prometheus/Tempo containers (`scripts/live_stack_smoke.py`:
+      OTLP → collector → backends → adapters; found and fixed the SS4O document-shape mismatch in the OpenSearch adapter)
 
 ## Phase 3 — Intelligence engine
 - [x] Drain3 templates, novelty, error grouping, burst onset
@@ -47,7 +50,8 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 ## Phase 6 — Network security
 - [x] Zeek (JSON/TSV), Suricata eve.json, CIC-IDS2017 adapters
 - [x] Security investigation path in the workflow
-- [~] Zeek/Suricata via Fluent Bit tailing `datasets/network/` + docs; no packet-capture container (by design: authorised lab only)
+- [x] Zeek/Suricata via Fluent Bit tailing `datasets/network/` + docs; no packet-capture container (by design: authorised
+      lab only) — Zeek conn + Suricata alert records read back through the adapter in the live-backends workflow
 - [~] CIC-IDS2017 offline evaluation script (`nexus eval-cicids`, flow-level metrics) — tested on CIC-format fixtures;
       not yet run on the real dataset (download not reachable from the build environment)
 
@@ -72,7 +76,8 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 
 ## Phase 10 — Production readiness
 - [x] Celery worker path verified locally (Redis + Postgres, `scripts/celery_smoke.py`)
-- [~] Kafka profile + consumer (`nexus/ingestion/kafka_consumer.py`) — message parsing unit-tested; broker run pending
+- [x] Kafka profile + consumer (`nexus/ingestion/kafka_consumer.py`) — `scripts/kafka_smoke.py` against a real KRaft broker
+      in the live-backends workflow: ingest, DLQ for malformed messages, no re-ingest after restart
 - [x] GitHub Actions: ci, integration, evaluation and security (incl. Trivy) are green — Trivy's last finding was the
       setuptools 70.3.0 vendored inside pip; pip is now removed from the runtime image
 - [x] UI: hide approve buttons once an investigation has resumed/finished; show investigation history list (undecided
@@ -83,6 +88,8 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 - [x] README + docs/ARCHITECTURE, SYSTEM_DESIGN, AGENT_DESIGN, DATA_PIPELINE, SECURITY, EVALUATION, DEPLOYMENT,
       CONTRIBUTING with Mermaid diagrams
 - [x] LICENSE, SECURITY.md, CONTRIBUTING.md, .env.example
-- [ ] Clean-install test from a fresh clone using only README commands
+- [x] Clean-install test from a fresh clone using only README commands — Lite mode (pip install, demo, analyzer, UI
+      build, `nexus serve`, demo investigation to the approval gate) run from a fresh clone and as the `readme-lite-install`
+      CI job; the Docker full-stack section is only partly covered (observability services via `live.yml`)
 - [x] Screenshots from the running UI (real, captured headlessly in docs/screenshots)
 - [ ] Release tag v0.1.0
