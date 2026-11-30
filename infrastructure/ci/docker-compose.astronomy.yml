@@ -1,0 +1,9 @@
+# CI-only override for the astronomy-shop workflow: publish the Nexus backends on localhost on ports that do not
+# collide with the Astronomy Shop's own (it publishes Prometheus on 9090). Never use this file on a shared host.
+services:
+  opensearch:
+    ports: ["127.0.0.1:19200:9200"]
+  prometheus:
+    ports: ["127.0.0.1:19090:9090"]
+  tempo:
+    ports: ["127.0.0.1:13200:3200"]

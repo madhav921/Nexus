@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/astronomy-shop.yml
+      - infrastructure/ci/docker-compose.astronomy.yml
       - scripts/astronomy_shop.sh
       - scripts/astronomy_shop_smoke.py
       - docker-compose.demo.yml
@@ -32,6 +33,9 @@ jobs:
       DEMO_COMPOSE_FILE: docker-compose.minimal.yml
       FAULT_FLAG: paymentFailure
       FAULT_VARIANT: "75%"
+      NEXUS_OPENSEARCH_URL: http://localhost:19200
+      NEXUS_PROMETHEUS_URL: http://localhost:19090
+      NEXUS_TEMPO_URL: http://localhost:13200
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -39,11 +43,11 @@ jobs:
       - run: cp .env.example .env && sudo sysctl -w vm.max_map_count=262144 && df -h / && free -g
       - name: Start the Nexus collector and backends
         run: |
-          docker compose -f docker-compose.yml -f infrastructure/ci/docker-compose.live.yml \
+          docker compose -f docker-compose.yml -f infrastructure/ci/docker-compose.astronomy.yml \
             up -d otel-collector opensearch prometheus tempo loki
           for i in $(seq 1 60); do
-            curl -sf localhost:9200/_cluster/health >/dev/null && curl -sf localhost:9090/-/ready >/dev/null \
-              && curl -sf localhost:3200/ready >/dev/null && break
+            curl -sf localhost:19200/_cluster/health >/dev/null && curl -sf localhost:19090/-/ready >/dev/null \
+              && curl -sf localhost:13200/ready >/dev/null && break
             sleep 5
           done
       - name: Start the Astronomy Shop (forwarding to Nexus)
@@ -71,10 +75,6 @@ jobs:
           NEXUS_REDIS_URL: ""
           NEXUS_OTEL_EXPORTER_ENDPOINT: ""
           NEXUS_REMEDIATION_EXECUTOR: disabled
-          NEXUS_OPENSEARCH_URL: http://localhost:9200
-          NEXUS_PROMETHEUS_URL: http://localhost:9090
-          NEXUS_TEMPO_URL: http://localhost:3200
-          NEXUS_LOKI_URL: http://localhost:3100
         run: .venv/bin/python scripts/astronomy_shop_smoke.py investigate --fault-start "$FAULT_START" --expect payment
       - name: Logs
         if: always()
