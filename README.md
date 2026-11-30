@@ -309,8 +309,10 @@ deployment; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for a production checkl
 
 - The benchmark is synthetic (see above). Real-world accuracy has not been measured on labelled production incidents.
 - Live OpenSearch/Prometheus/Tempo adapters, Fluent Bit network shipping and the Kafka consumer are exercised against
-  real containers in the `live-backends` workflow, with synthetic OTLP/Zeek/Suricata input. The full Astronomy Shop
-  live-mode loop (real application traffic + fault flags) has not yet been run end-to-end.
+  real containers in the `live-backends` workflow, with synthetic OTLP/Zeek/Suricata input. The Astronomy Shop
+  live-mode loop (real traffic, `paymentFailure` flag) runs in the `astronomy-shop` workflow with the demo's minimal
+  profile; it localises the fault to `payment` but classifies the mechanism only as `unknown` (low confidence), since
+  no failure-mode rule covers a flag-induced application error. Only that one fault flag is exercised.
 - Hypothesis scores are heuristic evidence weights, not calibrated probabilities.
 - The Docker remediation executor only supports restarts of allowlisted containers; other actions are recommendations.
 - On PostgreSQL the semantic leg runs in SQL (pgvector `<=>`, HNSW partial indexes for 384/768/1024/1536 dims);
@@ -321,8 +323,8 @@ deployment; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for a production checkl
 
 ## 17. Roadmap
 
-Progress is tracked in [docs/IMPLEMENTATION_CHECKLIST.md](docs/IMPLEMENTATION_CHECKLIST.md). Next: live-mode
-end-to-end test with Astronomy Shop fault flags, LLM-assisted evaluation with DeepEval, running the CIC-IDS2017
+Progress is tracked in [docs/IMPLEMENTATION_CHECKLIST.md](docs/IMPLEMENTATION_CHECKLIST.md). Next: more
+Astronomy Shop fault flags in the live-mode workflow, LLM-assisted evaluation with DeepEval, running the CIC-IDS2017
 flow-level evaluation on the full dataset, Kubernetes executor with dry-run, calibration of evidence scores on
 labelled data.
 

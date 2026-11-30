@@ -20,7 +20,10 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 - [x] docker-compose observability stack: OTel Collector, OpenSearch, Prometheus, Grafana, Tempo, Loki, Fluent Bit — run
       by the live-backends workflow (green on GitHub); Grafana datasources/dashboard provisioning asserted; Loki is
       started and receives collector logs but its read path is not asserted (Nexus does not read from Loki)
-- [~] Astronomy Shop profile (`docker-compose.demo.yml` + `scripts/astronomy_shop.sh`) — live-mode smoke test not yet run
+- [x] Astronomy Shop profile (`docker-compose.demo.yml` + `scripts/astronomy_shop.sh`) — `astronomy-shop.yml` runs the pinned
+      demo (minimal profile) with real load-generator traffic into the Nexus backends, switches on `paymentFailure` via
+      flagd and runs a live-mode investigation: top hypothesis component = payment (green on GitHub). The mechanism is
+      reported as `unknown` (low confidence) — no failure-mode rule covers a flag-induced application error
 - [x] Live adapters verified against running OpenSearch/Prometheus/Tempo containers (`scripts/live_stack_smoke.py`:
       OTLP → collector → backends → adapters; found and fixed the SS4O document-shape mismatch in the OpenSearch adapter)
 
