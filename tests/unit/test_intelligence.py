@@ -224,6 +224,27 @@ def test_hypotheses_prefer_upstream_cause_and_record_contradictions():
         assert set(h.supporting_evidence + h.contradicting_evidence) <= set(evidence)
 
 
+def test_unclassified_failure_origin_yields_low_confidence_unknown_hypothesis():
+    """Errors localised to a service with no known failure mode (e.g. a feature-flagged application error)."""
+    g = ServiceGraph([("frontend", "checkout"), ("checkout", "payment")])
+    evs = [
+        _e(["trace:origin"], "payment", EvidenceSignal.TRACE),
+        _e(["log:novel"], "payment", EvidenceSignal.LOG),
+        _e(["metric:error_rate:anomalous"], "checkout"),
+        _e(["metric:error_rate:anomalous"], "frontend"),
+    ]
+    hyps, _ = generate_hypotheses({e.evidence_id: e for e in evs}, g)
+    top = hyps[0]
+    assert (top.category, top.component) == (IncidentCategory.UNKNOWN, "payment")
+    assert top.confidence.value == "low" and top.status != HypothesisStatus.REJECTED
+    assert set(top.symptoms) == {"checkout", "frontend"}
+    # no fallback for a component a specific rule already explains
+    evs.append(_e(["metric:availability:anomalous"], "payment"))
+    hyps, _ = generate_hypotheses({e.evidence_id: e for e in evs}, g)
+    assert hyps[0].category == IncidentCategory.SERVICE_CRASH
+    assert not any(h.category == IncidentCategory.UNKNOWN for h in hyps)
+
+
 def test_reference_validation_drops_fabricated_ids():
     ev = _e(["x"], "a")
     h = RootCauseHypothesis(

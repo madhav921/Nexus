@@ -240,6 +240,22 @@ RULES: list[Rule] = [
         "Internal host {c} fans out over admin protocols — possible lateral movement (heuristic).",
         "Isolate {c} and review authentication logs on the targets.",
     ),
+    # Fallback: failures are localised to a service but match no known failure mode (e.g. an application error
+    # switched on by a feature flag). Only used for components no specific rule explains, confidence capped at
+    # LOW, and ranked below any specific hypothesis that has at least LOW confidence.
+    Rule(
+        C.UNKNOWN,
+        (
+            S("trace:origin", 2.5, label="traces show errors originating in this service"),
+            S("log:novel", 1.5, label="new error patterns absent from baseline"),
+            S("log:error_spike", 1),
+            S("metric:error_rate:anomalous", 1),
+            X("metric:error_rate:normal", 2, label="error rate normal"),
+        ),
+        ("trace:origin",),
+        "Failures originate in {c}; the evidence localises the fault but does not identify its mechanism.",
+        "Inspect the new error messages of {c} and its recent code, configuration and feature-flag changes.",
+    ),
 ]
 
 FAILURE_TAGS = {
@@ -365,6 +381,10 @@ def generate_hypotheses(
     evals: list[HypothesisEvaluation] = []
     for comp in sorted(idx.components()):
         for rule in RULES:
+            if rule.category == C.UNKNOWN and any(
+                h.component == comp and h.status != HypothesisStatus.REJECTED for h in hyps
+            ):
+                continue
             is_sec = rule.category in SECURITY_CATEGORIES
             req_scope = "host" if is_sec else None
             if not any(
@@ -429,6 +449,8 @@ def generate_hypotheses(
                 notes.append("similar historical incidents had this root-cause category")
             score = round(s_score - c_score, 2)
             conf = _confidence(score, len(signals), c_score)
+            if rule.category == C.UNKNOWN and conf in (ConfidenceLevel.HIGH, ConfidenceLevel.MEDIUM):
+                conf = ConfidenceLevel.LOW
             if c_score >= s_score:
                 status = HypothesisStatus.REJECTED
             elif conf in (ConfidenceLevel.HIGH, ConfidenceLevel.MEDIUM):
@@ -468,7 +490,12 @@ def generate_hypotheses(
             )
     order = sorted(
         range(len(hyps)),
-        key=lambda i: (hyps[i].status != HypothesisStatus.REJECTED, hyps[i].support_score),
+        key=lambda i: (
+            hyps[i].status != HypothesisStatus.REJECTED,
+            hyps[i].confidence != ConfidenceLevel.INSUFFICIENT,
+            hyps[i].category != C.UNKNOWN,
+            hyps[i].support_score,
+        ),
         reverse=True,
     )
     hyps = [hyps[i] for i in order][:max_hypotheses]
