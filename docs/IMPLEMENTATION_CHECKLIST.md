@@ -47,7 +47,8 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 - [x] Zeek (JSON/TSV), Suricata eve.json, CIC-IDS2017 adapters
 - [x] Security investigation path in the workflow
 - [~] Zeek/Suricata via Fluent Bit tailing `datasets/network/` + docs; no packet-capture container (by design: authorised lab only)
-- [ ] CIC-IDS2017 offline evaluation script (flow-level detection metrics)
+- [~] CIC-IDS2017 offline evaluation script (`nexus eval-cicids`, flow-level metrics) — tested on CIC-format fixtures;
+      not yet run on the real dataset (download not reachable from the build environment)
 
 ## Phase 7 — Remediation
 - [x] Allowlisted planner, approval gate, simulation executor, Docker executor (allowlisted containers)
@@ -71,11 +72,12 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 ## Phase 10 — Production readiness
 - [x] Celery worker path verified locally (Redis + Postgres, `scripts/celery_smoke.py`)
 - [~] Kafka profile + consumer (`nexus/ingestion/kafka_consumer.py`) — message parsing unit-tested; broker run pending
-- [~] GitHub Actions: ci, integration and evaluation are green; security is green except Trivy, which still finds one
-      setuptools 70.3.0 copy (CVE-2025-47273) in the image — the workflow now prints its path; remove it in the Dockerfile
+- [x] GitHub Actions: ci, integration, evaluation and security (incl. Trivy) are green — Trivy's last finding was the
+      setuptools 70.3.0 vendored inside pip; pip is now removed from the runtime image
 - [ ] UI: hide approve buttons once an investigation has resumed/finished; show investigation history list
 - [x] integration.yml (Postgres + Redis, migrations, API, workflow, Celery smoke) — green on GitHub
-- [~] security.yml (pip-audit, npm audit, gitleaks, bandit, trivy) and docker-publish.yml (GHCR, tags) — first GitHub run pending
+- [~] security.yml (pip-audit, npm audit, gitleaks, bandit, trivy) green on GitHub; docker-publish.yml (GHCR) runs on the
+      first `v*` tag, not yet triggered
 - [x] README + docs/ARCHITECTURE, SYSTEM_DESIGN, AGENT_DESIGN, DATA_PIPELINE, SECURITY, EVALUATION, DEPLOYMENT,
       CONTRIBUTING with Mermaid diagrams
 - [x] LICENSE, SECURITY.md, CONTRIBUTING.md, .env.example

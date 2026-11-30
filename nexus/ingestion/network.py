@@ -340,6 +340,7 @@ class CICIDS2017Source(IngestionSource):
                 "flow_duration": rec.get("Flow Duration"),
                 "fwd_packets": rec.get("Total Fwd Packets"),
                 "bwd_packets": rec.get("Total Backward Packets"),
+                **_cic_conn_state(rec),
             },
             provenance=DatasetProvenance(
                 dataset="CIC-IDS2017",
@@ -350,6 +351,25 @@ class CICIDS2017Source(IngestionSource):
             ),
             raw_ref=f"cicids2017:{file_name}:{lineno}",
         )
+
+
+def _cic_conn_state(rec: dict[str, str]) -> dict[str, object]:
+    """Approximate a Zeek-style ``conn_state`` from CICFlowMeter counters so the scan heuristics apply.
+
+    No backward packets -> ``S0`` (no reply); a reset answered with at most one packet -> ``REJ``;
+    otherwise ``SF``. Marked ``conn_state_derived`` because CICFlowMeter does not record TCP state.
+    """
+    bwd = _int(rec.get("Total Backward Packets"))
+    if bwd is None:
+        return {}
+    rst = _int(rec.get("RST Flag Count")) or 0
+    if bwd == 0:
+        state = "S0"
+    elif rst > 0 and bwd <= 1:
+        state = "REJ"
+    else:
+        state = "SF"
+    return {"conn_state": state, "conn_state_derived": True}
 
 
 def _cic_ts(raw: str) -> datetime:

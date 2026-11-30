@@ -241,7 +241,7 @@ Telemetry is redacted before it is sent.
 | Astronomy Shop | `./scripts/astronomy_shop.sh up` (pinned release, forwards via the demo's `otelcol-config-extras.yml`) |
 | LogHub | download from https://github.com/logpai/loghub, then `nexus import loghub --dataset HDFS --file HDFS.log --labels anomaly_label.csv --tenant <id>` |
 | Zeek / Suricata | `nexus import zeek --file conn.log …`, upload, or Fluent Bit → OpenSearch in live mode (authorised traffic only) |
-| CIC-IDS2017 | download from https://www.unb.ca/cic/datasets/ids-2017.html, `nexus import cicids2017 --file …` |
+| CIC-IDS2017 | download from https://www.unb.ca/cic/datasets/ids-2017.html, `nexus import cicids2017 --file …`; flow-level metrics with `nexus eval-cicids <csv…>` |
 | Deploy/config changes | `nexus import changes`, `/api/v1/ingest/lines` with `source=changes`, or the GitHub client |
 
 Datasets are never redistributed; adapters record provenance and licence notes. See
@@ -320,8 +320,9 @@ deployment; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for a production checkl
 ## 17. Roadmap
 
 Progress is tracked in [docs/IMPLEMENTATION_CHECKLIST.md](docs/IMPLEMENTATION_CHECKLIST.md). Next: live-mode
-end-to-end test with Astronomy Shop fault flags, LLM-assisted evaluation with DeepEval,
-CIC-IDS2017 flow-level evaluation, Kubernetes executor with dry-run, calibration of evidence scores on labelled data.
+end-to-end test with Astronomy Shop fault flags, LLM-assisted evaluation with DeepEval, running the CIC-IDS2017
+flow-level evaluation on the full dataset, Kubernetes executor with dry-run, calibration of evidence scores on
+labelled data.
 
 ## Licence
 

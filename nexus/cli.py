@@ -194,6 +194,21 @@ async def cmd_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_eval_cicids(args: argparse.Namespace) -> int:
+    from nexus.evaluation.cicids import evaluate_files, write_cicids_report
+
+    paths = [Path(f) for f in args.files]
+    missing = [str(p) for p in paths if not p.is_file()]
+    if missing:
+        print(f"not found: {', '.join(missing)}", file=sys.stderr)
+        return 2
+    report = evaluate_files(paths, window_minutes=args.window_minutes, limit=args.limit)
+    j, m = write_cicids_report(report, args.out)
+    print(m.read_text())
+    print(f"wrote {j} and {m}", file=sys.stderr)
+    return 0
+
+
 async def cmd_create_admin(args: argparse.Namespace) -> int:
     from nexus.application.services import build_services
 
@@ -291,6 +306,14 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--limit", type=int)
     b.add_argument("--out", default="reports")
 
+    ev = sub.add_parser(
+        "eval-cicids", help="flow-level detection metrics on labelled CIC-IDS2017 CSVs (offline)"
+    )
+    ev.add_argument("files", nargs="+", help="GeneratedLabelledFlows CSV files (with Source/Destination IP)")
+    ev.add_argument("--window-minutes", type=int, default=5)
+    ev.add_argument("--limit", type=int, default=0, help="max flows per file (0 = all)")
+    ev.add_argument("--out", default="reports")
+
     ca = sub.add_parser("create-admin", help="create an admin user and tenant (password from prompt or env)")
     ca.add_argument("--email", required=True)
     ca.add_argument("--organisation", default="Nexus")
@@ -317,6 +340,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_serve(args)
     if args.cmd == "migrate":
         return cmd_migrate(args)
+    if args.cmd == "eval-cicids":
+        return cmd_eval_cicids(args)
     if args.cmd == "mcp":
         from nexus.mcp_server.server import main as mcp_main
 

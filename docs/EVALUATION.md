@@ -88,3 +88,28 @@ services and expected resolution actions.
 nexus benchmark --out reports                      # all tiers, all approaches
 nexus benchmark --tiers hard --approaches nexus    # a subset
 ```
+
+## CIC-IDS2017 flow-level evaluation (real labelled traffic)
+`nexus eval-cicids` measures the deterministic network analytics on the labelled CIC-IDS2017 flows. The dataset is
+not redistributed; download the *GeneratedLabelledFlows* (TrafficLabelling) CSVs, which include the Source and
+Destination IP columns, from https://www.unb.ca/cic/datasets/ids-2017.html (cite Sharafaldin et al., ICISSP 2018).
+
+```bash
+nexus eval-cicids data/cicids2017/*.csv --window-minutes 5 --out reports   # -> reports/cicids2017.{json,md}
+nexus eval-cicids data/cicids2017/Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv --limit 200000
+```
+
+Method:
+- Flows are bucketed into fixed windows and `analyze_network` runs per window, as during an investigation.
+- A flow is predicted malicious when a finding in its window names its source IP (and destination, if the finding
+  has one). Ground truth is the `Label` column (anything but `BENIGN`).
+- Reported: precision, recall, F1, false-positive rate, accuracy, confusion matrix, flag rate per label and finding
+  counts per detector, overall and per file (each CSV is one capture day).
+- CICFlowMeter does not record TCP state, so `conn_state` is approximated (no backward packets → `S0`, reset with at
+  most one reply → `REJ`, otherwise `SF`) and marked `conn_state_derived`.
+
+Expected coverage: the scan heuristic targets `PortScan`; brute-force detection needs authentication outcomes, which
+flow records lack, so `FTP-Patator`/`SSH-Patator` are not expected to be caught, and nothing targets DoS/DDoS floods,
+web attacks or botnet C2. Per-label flag rates make that visible rather than averaging it away.
+No CIC-IDS2017 numbers are published here yet: the dataset could not be downloaded in the build environment, so the
+script has only been run on synthetic CIC-format fixtures (`tests/unit/test_cicids_eval.py`).
