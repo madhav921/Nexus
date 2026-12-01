@@ -51,6 +51,24 @@ class Container:
         await self.db.dispose()
 
 
+_CHECKPOINT_SETUP_LOCK = 0x4E455855  # "NEXU"
+
+
+async def _acquire_advisory_lock(conn: Any, key: int, timeout_s: float = 60.0) -> None:
+    import asyncio
+
+    deadline = asyncio.get_running_loop().time() + timeout_s
+    while True:
+        cur = await conn.execute("select pg_try_advisory_lock(%s) as ok", (key,))
+        row = await cur.fetchone()
+        ok = row["ok"] if isinstance(row, dict) else (row[0] if row else False)
+        if ok:
+            return
+        if asyncio.get_running_loop().time() > deadline:
+            raise TimeoutError("timed out waiting for checkpoint setup lock")
+        await asyncio.sleep(0.2)
+
+
 async def _checkpointer(settings: Settings, stack: AsyncExitStack) -> BaseCheckpointSaver:
     url = settings.checkpoint_url
     if url is None:
@@ -63,7 +81,16 @@ async def _checkpointer(settings: Settings, stack: AsyncExitStack) -> BaseCheckp
         from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
         saver = await stack.enter_async_context(AsyncPostgresSaver.from_conn_string(url))
-        await saver.setup()
+        # Concurrent cold starts (serverless, multi-replica) race on the checkpoint_migrations table;
+        # serialise setup() with a session-level advisory lock on the saver's own connection. Poll with
+        # pg_try_advisory_lock: a blocked pg_advisory_lock statement keeps a snapshot open, and the
+        # CREATE INDEX CONCURRENTLY inside setup() would then wait on it (deadlock).
+        conn: Any = saver.conn  # from_conn_string() yields a single AsyncConnection
+        await _acquire_advisory_lock(conn, _CHECKPOINT_SETUP_LOCK)
+        try:
+            await saver.setup()
+        finally:
+            await conn.execute("select pg_advisory_unlock(%s)", (_CHECKPOINT_SETUP_LOCK,))
         return saver
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 

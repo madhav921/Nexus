@@ -128,3 +128,26 @@ def test_alembic_check_and_downgrade_roundtrip(migrated: str) -> None:
     subprocess.run([sys.executable, "-m", "alembic", "check"], check=True, env=env)
     subprocess.run([sys.executable, "-m", "alembic", "downgrade", "0001"], check=True, env=env)
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True, env=env)
+
+
+async def test_concurrent_checkpointer_setup_does_not_race(migrated: str) -> None:
+    """Serverless cold starts call setup() in parallel; it must not hit checkpoint_migrations_pkey."""
+    import asyncio
+    from contextlib import AsyncExitStack
+
+    import psycopg
+
+    from nexus.application.container import _checkpointer
+
+    plain = migrated.replace("+asyncpg", "")
+    async with await psycopg.AsyncConnection.connect(plain, autocommit=True) as conn:
+        for t in ("checkpoint_writes", "checkpoint_blobs", "checkpoints", "checkpoint_migrations"):
+            await conn.execute(f"drop table if exists {t} cascade")
+
+    settings = Settings(_env_file=None, environment="test", database_url=migrated, jwt_secret="x" * 40)
+    stacks = [AsyncExitStack() for _ in range(6)]
+    try:
+        await asyncio.gather(*(_checkpointer(settings, st) for st in stacks))
+    finally:
+        for st in stacks:
+            await st.aclose()
