@@ -11,11 +11,5 @@
       "includeFiles": "{nexus/**,frontend/dist/**,migrations/**,alembic.ini,examples/**}",
       "excludeFiles": "{tests/**,docs/**,frontend/node_modules/**,.venv/**}"
     }
-  },
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api/index"
-    }
-  ]
+  }
 }

@@ -87,3 +87,7 @@ testpaths = ["tests"]
 markers = [
     "integration: requires external infrastructure (Postgres/Redis)",
 ]
+
+[tool.vercel]
+# Vercel's FastAPI preset routes every path to this ASGI app (no rewrites needed).
+entrypoint = "api.index:app"

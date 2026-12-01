@@ -46,6 +46,13 @@ def test_vercel_function_points_at_asgi_entrypoint() -> None:
     fn = cfg["functions"]["api/index.py"]
     assert "nexus/**" in fn["includeFiles"]
     assert (ROOT / "api" / "index.py").exists()
+    # A catch-all rewrite to /api/index makes the app see every request as that path (SPA served
+    # for /ready, /api/...). The FastAPI preset routes all paths to the entrypoint by itself.
+    assert not any(r.get("destination") == "/api/index" for r in cfg.get("rewrites", []))
+    import tomllib
+
+    py = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert py["tool"]["vercel"]["entrypoint"] == "api.index:app"
 
 
 def test_startup_error_summary_redacts_credentials() -> None:
