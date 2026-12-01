@@ -46,3 +46,18 @@ def test_vercel_function_points_at_asgi_entrypoint() -> None:
     fn = cfg["functions"]["api/index.py"]
     assert "nexus/**" in fn["includeFiles"]
     assert (ROOT / "api" / "index.py").exists()
+
+
+def test_startup_error_summary_redacts_credentials() -> None:
+    from nexus.api.main import describe_startup_error
+
+    try:
+        try:
+            raise OSError("connect to postgresql+asyncpg://user:s3cret@db.example:5432/x refused")
+        except OSError as inner:
+            raise RuntimeError("init failed") from inner
+    except RuntimeError as exc:
+        text = describe_startup_error(exc)
+    assert "s3cret" not in text
+    assert "RuntimeError: init failed" in text
+    assert "caused by OSError" in text

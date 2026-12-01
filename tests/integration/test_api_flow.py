@@ -183,3 +183,22 @@ async def test_sync_task_backend_runs_inside_the_request(settings, tmp_path):
             assert inc["status"] == "awaiting_approval"  # no polling needed
     finally:
         await svc.container.close()
+
+
+async def test_unreachable_database_keeps_app_up_and_ready_reports_503(settings):
+    """A failed service build at startup must not take down /health; /ready answers 503."""
+    import httpx
+
+    from nexus.api.main import create_app
+
+    s = settings.model_copy(
+        update={"database_url": "postgresql+asyncpg://u:p@127.0.0.1:1/none", "checkpoint_url": None}
+    )
+    app = create_app(s)
+    transport = httpx.ASGITransport(app=app)
+    async with app.router.lifespan_context(app), httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+        assert (await c.get("/health")).status_code == 200
+        r = await c.get("/ready")
+        assert r.status_code == 503
+        assert r.json()["status"] == "not_ready"
+        assert "p@" not in r.text

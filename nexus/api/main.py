@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -26,6 +27,26 @@ from nexus.observability.logging import configure_logging, correlation_id
 from nexus.observability.tracing import setup_tracing
 from nexus.workers.tasks import InlineRunner
 
+_CRED_RE = re.compile(r"(\w+://)[^/@\s]+@")
+
+
+def describe_startup_error(exc: BaseException) -> str:
+    """One-line, credential-free summary of an exception and its root cause."""
+    root: BaseException = exc
+    seen = {id(exc)}
+    while True:
+        nxt = root.__cause__ or (None if root.__suppress_context__ else root.__context__)
+        if nxt is None or id(nxt) in seen:
+            break
+        seen.add(id(nxt))
+        root = nxt
+    parts = [f"{type(exc).__name__}: {exc}"]
+    if root is not exc:
+        parts.append(f"caused by {type(root).__name__}: {root}")
+    text = _CRED_RE.sub(r"\1***@", " | ".join(parts)).replace("\n", " ")
+    return text[:400]
+
+
 log = logging.getLogger(__name__)
 
 
@@ -36,15 +57,25 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        svc = services or app.state.services or await build_services(settings)
+        svc = services or app.state.services
+        if svc is None:
+            try:
+                svc = await build_services(settings)
+            except Exception as exc:
+                # Stay up (static UI, /health) and retry lazily per request; /ready reports the cause.
+                log.error("service initialisation failed: %s", describe_startup_error(exc))
+                app.state.startup_error = describe_startup_error(exc)
         app.state.services = svc
-        try:
-            recovered = await svc.recover_stale()
-            if recovered:
-                log.info("re-queued %d stale investigations", recovered)
-        except Exception:
-            log.exception("stale investigation recovery failed")
+        if svc is not None:
+            try:
+                recovered = await svc.recover_stale()
+                if recovered:
+                    log.info("re-queued %d stale investigations", recovered)
+            except Exception:
+                log.exception("stale investigation recovery failed")
         yield
+        if svc is None:
+            return
         if isinstance(svc.runner, InlineRunner):
             await svc.runner.drain(timeout=10)
         if services is None:
@@ -103,7 +134,13 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     @app.get("/ready", tags=["health"])
     async def ready(request: Request) -> JSONResponse:
-        svc: Services = await get_services(request)
+        try:
+            svc: Services = await get_services(request)
+        except Exception as exc:
+            return JSONResponse(
+                status_code=503,
+                content={"status": "not_ready", "checks": {"services": f"error: {type(exc).__name__}"}},
+            )
         checks: dict[str, str] = {}
         try:
             async with svc.container.db.session() as s:

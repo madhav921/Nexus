@@ -20,9 +20,8 @@ def _include_object(obj: object, name: str | None, type_: str, reflected: bool, 
     # Postgres checkpointer owns its checkpoint* tables (created by its own setup()).
     if reflected and compare_to is None and type_ == "table" and (name or "").startswith("checkpoint"):
         return False
-    if reflected and type_ == "index" and (is_ann_index(name) or (name or "").startswith("checkpoint")):
-        return False
-    return True
+    hand_managed_index = is_ann_index(name) or (name or "").startswith("checkpoint")
+    return not (reflected and type_ == "index" and hand_managed_index)
 
 
 def _run(connection: Connection) -> None:
