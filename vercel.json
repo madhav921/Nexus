@@ -8,7 +8,6 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 120,
-      "memory": 1024,
       "includeFiles": "{nexus/**,frontend/dist/**,migrations/**,alembic.ini,examples/**}",
       "excludeFiles": "{tests/**,docs/**,frontend/node_modules/**,.venv/**}"
     }
