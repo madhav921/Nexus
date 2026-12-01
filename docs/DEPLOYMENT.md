@@ -49,27 +49,50 @@ workflow uses the demo's `docker-compose.minimal.yml`).
 
 ## Serverless: Vercel + Supabase (no Docker host needed)
 
-The repo includes `api/index.py`, `vercel.json` and `requirements.txt` for a single Vercel Python function that
-serves the API and the built UI, backed by Supabase PostgreSQL (pgvector) in the same region (Mumbai: Vercel `bom1`,
-Supabase `ap-south-1`).
+**Live demo:** https://nexus-incident-intelligence-three.vercel.app (registration open; demo data only).
 
-1. Create a Supabase project; enable the `vector` extension (the migration does this).
-2. Apply the schema: `NEXUS_DATABASE_URL=postgresql+asyncpg://postgres.<ref>:<password>@aws-0-ap-south-1.pooler.supabase.com:5432/postgres alembic upgrade head`
-   (or `alembic upgrade head --sql` and run the output in the SQL editor). Use the **session** pooler (port 5432):
-   Vercel has no IPv6 for the direct host, and the transaction pooler breaks prepared statements.
-3. Import the GitHub repo in Vercel and set environment variables:
+The repo includes `api/index.py`, `vercel.json`, `requirements.txt` and `[tool.vercel] entrypoint = "api.index:app"`
+in `pyproject.toml`. Vercel's FastAPI preset sends every path to that ASGI app, which serves the API and the built
+UI. Do not add a catch-all rewrite to `/api/index`: the app would then see every request as that path.
+The database is Supabase PostgreSQL (pgvector) in the same region (Mumbai: Vercel `bom1`, Supabase `ap-south-1`).
+
+1. Create a Supabase project. Keep the tables out of the Supabase Data API: create a private schema and a login role
+   for the app (what the live demo uses):
+
+   ```sql
+   create extension if not exists vector with schema extensions;
+   create schema nexus;
+   create role nexus_app login password '<random>';
+   grant usage, create on schema nexus to nexus_app;
+   grant usage on schema extensions to nexus_app;
+   alter role nexus_app set search_path = nexus, extensions;
+   revoke all on schema nexus from anon, authenticated;
+   ```
+2. Apply the schema: `alembic upgrade head` with `NEXUS_DATABASE_URL` pointing at the pooler (below), or
+   `alembic upgrade head --sql` and run the output in the SQL editor with `set local search_path = nexus, extensions;`.
+3. Connection string: the **session** pooler on port 5432, user `<role>.<project-ref>`. Vercel has no IPv6 for the
+   direct host, and the transaction pooler (6543) breaks prepared statements. The pooler host is shown under
+   *Connect* in the Supabase dashboard: it is `aws-0-<region>…` or `aws-1-<region>…` depending on the project, and the
+   wrong one fails with `tenant/user … not found`.
+4. Create the Vercel project from the GitHub repo and set environment variables:
 
 | Variable | Value |
 |---|---|
 | `NEXUS_ENVIRONMENT` | `production` |
-| `NEXUS_DATABASE_URL` | the session-pooler URL above (`postgresql+asyncpg://…`) |
-| `NEXUS_JWT_SECRET` | 48+ random characters |
+| `NEXUS_DATABASE_URL` | `postgresql+asyncpg://nexus_app.<ref>:<password>@aws-N-<region>.pooler.supabase.com:5432/postgres` (mark *sensitive*) |
+| `NEXUS_JWT_SECRET` | 48+ random characters (mark *sensitive*) |
 | `NEXUS_TASK_BACKEND` | `sync` (work completes inside the request; investigations pause at approval) |
 | `NEXUS_DB_POOL_SIZE` / `NEXUS_DB_MAX_OVERFLOW` | `3` / `2` (free-tier pooler limits) |
 | `NEXUS_REPORTS_DIR` | `/tmp/reports` |
 | `NEXUS_ALLOW_REGISTRATION` | `true` for a public demo, `false` otherwise |
 
+5. Verify: `python scripts/deploy_smoke.py https://<your-deployment>` (stdlib only). It registers a throwaway org,
+   runs a demo investigation to the approval gate, reads the report and calls every ops-terminal endpoint.
+
+If the database is unreachable at cold start, the function stays up: `/health` and the UI answer, services are retried
+per request, `/ready` returns 503, and the cause is logged on one credential-redacted line
+(`service initialisation failed: …`). Concurrent cold starts serialise the LangGraph checkpointer `setup()` with a
+Postgres advisory lock.
+
 Trade-offs: no Celery/Redis (rate limits are per instance), SSE progress is mostly unnecessary because sync mode returns
 after the investigation step completes, and cold starts build the container (~1–2 s). The function bundle is ~190 MB.
-This path was verified locally with the exact `requirements.txt`, production settings and PostgreSQL by driving the
-full UI flow (`scripts/ui_screenshots.py --base …`).

@@ -9,6 +9,8 @@ It works on reliability incidents (pool exhaustion, bad deploys, crashes, leaks,
 failures) and on network-security events from Zeek and Suricata (DNS tunnelling, scans, brute force, IDS
 alerts, lateral movement), using one investigation engine, one evidence model and one evaluation harness.
 
+**Live demo:** https://nexus-incident-intelligence-three.vercel.app — register any email, then pick a scenario under *Fault-injection demo* and press *Run* (synthetic data, free-tier hosting).
+
 ![Ops terminal](docs/screenshots/ops-terminal.png)
 
 ![Hypotheses view](docs/screenshots/hypotheses.png)

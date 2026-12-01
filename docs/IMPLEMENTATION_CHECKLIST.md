@@ -102,4 +102,6 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 ## Phase 11 — Operations UI and serverless deployment
 - [x] TradingView/Grafana-style ops terminal + `/api/v1/observe/*` read API (tested, screenshots from the running app)
 - [x] Serverless mode (`NEXUS_TASK_BACKEND=sync`, lazy service init, pool sizing) + Vercel entrypoint/config; verified locally in production mode against PostgreSQL
-- [ ] Live deployment on Vercel + Supabase (needs the owner's approval to create the cloud projects)
+- [x] Live deployment on Vercel (`bom1`) + Supabase (`ap-south-1`, private `nexus` schema): https://nexus-incident-intelligence-three.vercel.app — `scripts/deploy_smoke.py` passes against it (health, ready, register/login, demo investigation to the approval gate with report, all `/observe` endpoints, UI)
+- [ ] Browser-level check of the live UI (the API smoke passed; the Playwright run could not start Chromium in the Vercel sandbox, so the UI was last driven in-browser against the same build locally)
+- [ ] Auto-deploy on push: needs the Vercel GitHub app installed on the repo (deploys so far were triggered through the Vercel API)
