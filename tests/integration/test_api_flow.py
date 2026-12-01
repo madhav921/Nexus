@@ -196,7 +196,10 @@ async def test_unreachable_database_keeps_app_up_and_ready_reports_503(settings)
     )
     app = create_app(s)
     transport = httpx.ASGITransport(app=app)
-    async with app.router.lifespan_context(app), httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=transport, base_url="http://t") as c,
+    ):
         assert (await c.get("/health")).status_code == 200
         r = await c.get("/ready")
         assert r.status_code == 503
