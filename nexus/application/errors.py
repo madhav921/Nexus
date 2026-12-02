@@ -33,3 +33,24 @@ class NotFoundError(AppError):
 class ConflictError(AppError):
     status_code = 409
     code = "conflict"
+
+
+class ServiceUnavailable(AppError):
+    status_code = 503
+    code = "service_unavailable"
+
+
+def public_error(exc: BaseException) -> str:
+    """Error text that is safe to show tenants (reports, UI, API bodies).
+
+    Messages we author (AppError, typed tool errors) pass through. Anything else (driver, network,
+    library exceptions) is reduced to its type: those messages can carry hostnames, SQL, or other
+    infrastructure detail. The full exception still goes to the server log.
+    """
+    from nexus.tools.registry import ToolError
+
+    if isinstance(exc, AppError):
+        return exc.message
+    if isinstance(exc, ToolError):
+        return str(exc)
+    return f"internal error ({type(exc).__name__})"

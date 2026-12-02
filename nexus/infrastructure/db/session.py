@@ -61,3 +61,26 @@ def _sqlite_pragmas(dbapi_conn: object, _record: object) -> None:
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.execute("PRAGMA journal_mode=WAL")
     cursor.close()
+
+
+_TRANSIENT_DRIVER_ERRORS = {
+    "InternalServerError",  # pooler refusals, e.g. Supavisor EMAXCONNSESSION
+    "TooManyConnectionsError",
+    "CannotConnectNowError",
+    "ConnectionDoesNotExistError",
+    "ConnectionFailureError",
+    "PostgresConnectionError",
+}
+
+
+def is_transient_db_error(exc: BaseException) -> bool:
+    """Connection-level failures (pool/pooler exhaustion, dropped connections) worth a client retry."""
+    from sqlalchemy import exc as sa_exc
+
+    if isinstance(exc, (sa_exc.OperationalError, sa_exc.InterfaceError, sa_exc.TimeoutError, OSError)):
+        return True
+    if isinstance(exc, sa_exc.DBAPIError):
+        orig = exc.orig
+        names = {type(orig).__name__, type(getattr(orig, "__cause__", None)).__name__}
+        return bool(names & _TRANSIENT_DRIVER_ERRORS)
+    return False

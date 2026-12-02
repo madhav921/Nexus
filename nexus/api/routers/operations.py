@@ -20,7 +20,7 @@ from nexus.api.schemas import (
     RemediationOut,
     RemediationProposeIn,
 )
-from nexus.application.errors import ForbiddenError, ValidationFailed
+from nexus.application.errors import ForbiddenError, ServiceUnavailable, ValidationFailed
 from nexus.ingestion.opentelemetry import OpenTelemetrySource
 from nexus.knowledge.base import HistoricalIncidentIn
 
@@ -123,6 +123,8 @@ async def network_findings(
             res = await engine.tools.call(tool, {"start": start, "end": end, "limit": 20000}, ctx)
             out[tool] = res.model_dump(mode="json")
         except ToolError as exc:
+            if exc.code in ("error", "timeout"):
+                raise ServiceUnavailable(f"{exc} — retry shortly") from exc
             raise ValidationFailed(str(exc)) from exc
     return out
 

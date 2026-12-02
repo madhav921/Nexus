@@ -49,17 +49,28 @@ async function doRefresh(): Promise<boolean> {
   return true;
 }
 
+const TRANSIENT = new Set([502, 503, 504]);
+const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+
 export async function api<T = unknown>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
   if (!accessToken && retry) await refresh();
   const headers = new Headers(init.headers);
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  const r = await fetch(path, { ...init, headers });
+  const idempotent = (init.method ?? "GET").toUpperCase() === "GET";
+  let r = await fetch(path, { ...init, headers });
+  // Serverless cold starts / a briefly saturated database: retry safe reads once with jitter.
+  if (idempotent && TRANSIENT.has(r.status)) {
+    await sleep(500 + Math.random() * 700);
+    r = await fetch(path, { ...init, headers });
+  }
   if (r.status === 401 && retry && (await refresh())) return api<T>(path, init, false);
   if (!r.ok) {
     let msg = r.statusText;
     try {
-      msg = (await r.json()).error?.message ?? msg;
+      const err = (await r.json()).error;
+      msg = err?.message ?? msg;
+      if (r.status >= 500 && err?.request_id) msg = `${msg} (ref ${String(err.request_id).slice(0, 8)}) — try again`;
     } catch {
       /* non-JSON error body */
     }

@@ -6,9 +6,11 @@ underlying records (event ids, trace ids, metric selectors, change ids). Agents 
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Any
 
+from nexus.application.errors import public_error
 from nexus.domain.investigation import (
     EvidenceSignal,
     FindingKind,
@@ -25,6 +27,8 @@ from nexus.tools.diagnostics import (
     TraceAnalysisOut,
 )
 from nexus.tools.registry import ToolError
+
+log = logging.getLogger(__name__)
 
 
 def _plan(state: InvestigationState) -> InvestigationPlan:
@@ -292,8 +296,10 @@ async def run_specialist(name: str, state: InvestigationState, rt: Investigation
             ],
         }
     except Exception as exc:
-        await rt.progress(name, f"failed: {exc}", {"iteration": it})
+        log.warning("specialist %s failed", name, exc_info=True)
+        msg = public_error(exc)
+        await rt.progress(name, f"failed: {msg}", {"iteration": it})
         return {
-            "errors": [f"{name}: {type(exc).__name__}: {exc}"[:500]],
-            "agent_reports": [{"agent": name, "iteration": it, "status": "failed", "error": str(exc)[:300]}],
+            "errors": [f"{name}: {msg}"[:500]],
+            "agent_reports": [{"agent": name, "iteration": it, "status": "failed", "error": msg[:300]}],
         }

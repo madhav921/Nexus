@@ -12,7 +12,13 @@ from sqlalchemy import func, or_, select, update
 
 from nexus.application.auth_service import Principal
 from nexus.application.container import Container
-from nexus.application.errors import ConflictError, ForbiddenError, NotFoundError, ValidationFailed
+from nexus.application.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationFailed,
+    public_error,
+)
 from nexus.domain.investigation import (
     ApprovalStatus,
     Domain,
@@ -390,7 +396,7 @@ class InvestigationService:
                 return "cancelled"
             except Exception as exc:
                 log.exception("investigation %s failed", inv.id)
-                await self._finish(inv.id, "failed", None, f"{type(exc).__name__}: {exc}"[:2000])
+                await self._finish(inv.id, "failed", None, public_error(exc)[:2000])
                 return "failed"
             await self._persist(inv.id, out, rt.tool_ctx.budget.calls)
             async with self.c.db.session() as s:

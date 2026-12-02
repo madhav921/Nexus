@@ -166,7 +166,9 @@ class ToolRegistry:
         except Exception as exc:  # surfaced as a ToolError; the original is logged, never swallowed
             outcome, err = "error", f"{type(exc).__name__}: {exc}"[:500]
             log.exception("tool %s failed", name)
-            raise ToolError(name, err) from exc
+            # The caller (and through it the UI/report) only sees the exception type; driver messages
+            # can carry infrastructure detail. The full text is in the server log and the audit record.
+            raise ToolError(name, f"internal error ({type(exc).__name__})", code="error") from exc
         finally:
             set_attrs(span, {"nexus.outcome": outcome, "nexus.error": err})
             span_cm.__exit__(None, None, None)

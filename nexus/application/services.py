@@ -12,12 +12,12 @@ from sqlalchemy import select
 
 from nexus.application.auth_service import AuthService, Principal
 from nexus.application.container import Container, build_container
-from nexus.application.errors import ForbiddenError, NotFoundError, ValidationFailed
+from nexus.application.errors import ForbiddenError, NotFoundError, ValidationFailed, public_error
 from nexus.application.incident_service import IncidentService, InvestigationService, RemediationService
 from nexus.application.observability_service import ObservabilityService
-from nexus.config import Settings, TelemetryBackend
+from nexus.config import Settings, TaskBackend, TelemetryBackend
 from nexus.evaluation.benchmark import run_benchmark, write_report
-from nexus.infrastructure.db.models import EvaluationRun, Investigation, QuarantineRecord
+from nexus.infrastructure.db.models import EvaluationRun, Incident, Investigation, QuarantineRecord
 from nexus.ingestion.base import IngestResult
 from nexus.ingestion.registry import available_sources, disabled_sources, get_source
 from nexus.knowledge.base import HistoricalIncidentIn
@@ -239,7 +239,7 @@ class EvaluationService:
             )
         except Exception as exc:
             log.exception("evaluation failed")
-            status, results, err = "failed", None, f"{type(exc).__name__}: {exc}"
+            status, results, err = "failed", None, public_error(exc)
         async with self.c.db.session() as s:
             run = await s.get(EvaluationRun, evaluation_id)
             assert run is not None
@@ -307,6 +307,16 @@ class Services:
                 .scalars()
                 .all()
             )
+            if self.container.settings.task_backend == TaskBackend.SYNC:
+                # Serverless: the request that ran it is gone and nothing may run in the background.
+                # Do not re-run it inside this cold start; close it out so the incident can be re-investigated.
+                for r in rows:
+                    r.status, r.finished_at = "failed", datetime.now(UTC)
+                    r.error = "interrupted: the request running this investigation ended; use Re-investigate"
+                    inc = await s.get(Incident, r.incident_id)
+                    if inc is not None and inc.status == "investigating":
+                        inc.status = "open"
+                return 0
             stale = [(r.id, r.status) for r in rows if r.attempts < 3]
             for r in rows:
                 if r.attempts >= 3:

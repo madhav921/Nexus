@@ -23,6 +23,7 @@ from nexus.api.routers import auth, incidents, observe, operations
 from nexus.application.errors import AppError
 from nexus.application.services import Services, build_services
 from nexus.config import Environment, Settings, get_settings
+from nexus.infrastructure.db.session import is_transient_db_error
 from nexus.observability.logging import configure_logging, correlation_id
 from nexus.observability.tracing import setup_tracing
 from nexus.workers.tasks import InlineRunner
@@ -125,6 +126,13 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     @app.exception_handler(Exception)
     async def unhandled(_: Request, exc: Exception) -> JSONResponse:
+        if is_transient_db_error(exc):
+            log.warning("database temporarily unavailable: %s", describe_startup_error(exc))
+            return JSONResponse(
+                status_code=503,
+                content=_err("service_unavailable", "database temporarily unavailable"),
+                headers={"Retry-After": "2"},
+            )
         log.exception("unhandled error")
         return JSONResponse(status_code=500, content=_err("internal_error", "internal server error"))
 

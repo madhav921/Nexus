@@ -205,3 +205,32 @@ async def test_unreachable_database_keeps_app_up_and_ready_reports_503(settings)
         assert r.status_code == 503
         assert r.json()["status"] == "not_ready"
         assert "p@" not in r.text
+
+
+async def test_sync_mode_closes_out_interrupted_investigations_on_cold_start(settings):
+    """Serverless: an investigation whose request died is failed (not re-run inside startup); incident reopens."""
+    from datetime import UTC, datetime, timedelta
+
+    from nexus.application.auth_service import Principal
+    from nexus.application.services import build_services
+    from nexus.infrastructure.db.models import Incident, Investigation
+
+    s = settings.model_copy(update={"task_backend": "sync"})
+    svc = await build_services(s)
+    try:
+        reg = await svc.auth.register("stale@acme.io", "Correct-Horse-Battery-9", "Acme")
+        admin = Principal(reg.user_id, reg.tenant_id, "admin")
+        now = datetime.now(UTC)
+        inc = await svc.incidents.create(admin, "stuck", "x", now - timedelta(hours=1), now, ["payment"])
+        inv, _ = await svc.investigations.create(admin, inc.id, None)
+        async with svc.container.db.session() as sess:
+            row = await sess.get(Investigation, inv.id)
+            row.status, row.created_at = "running", datetime.now(UTC) - timedelta(hours=1)
+            (await sess.get(Incident, inc.id)).status = "investigating"
+        assert await svc.recover_stale() == 0
+        async with svc.container.db.session() as sess:
+            row = await sess.get(Investigation, inv.id)
+            assert row.status == "failed" and "Re-investigate" in row.error
+            assert (await sess.get(Incident, inc.id)).status == "open"
+    finally:
+        await svc.container.close()
