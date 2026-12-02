@@ -25,10 +25,14 @@ def migrated() -> str:
     return PG
 
 
-async def test_investigation_on_postgres_with_checkpoints_and_pgvector(migrated: str) -> None:
+@pytest.mark.parametrize("pooler", ["auto", "transaction"])
+async def test_investigation_on_postgres_with_checkpoints_and_pgvector(migrated: str, pooler: str) -> None:
+    """Full lifecycle with a client-side pool and in transaction-pooler mode (Supabase :6543 / PgBouncer)."""
     from nexus.application.services import build_services
 
-    settings = Settings(_env_file=None, environment="test", database_url=migrated, jwt_secret="x" * 40)
+    settings = Settings(
+        _env_file=None, environment="test", database_url=migrated, jwt_secret="x" * 40, db_pooler=pooler
+    )
     svc = await build_services(settings)
     try:
         org = f"pg-{uuid.uuid4().hex[:6]}"
@@ -151,3 +155,28 @@ async def test_concurrent_checkpointer_setup_does_not_race(migrated: str) -> Non
     finally:
         for st in stacks:
             await st.aclose()
+
+
+async def test_transaction_pooler_mode_survives_a_request_burst(migrated: str) -> None:
+    """Serverless pattern: many concurrent short sessions, no client pool, no prepared statements."""
+    import asyncio
+
+    from sqlalchemy import text
+
+    from nexus.infrastructure.db.session import Database
+
+    db = Database(
+        Settings(_env_file=None, environment="test", database_url=migrated, db_pooler="transaction")
+    )
+
+    async def one(i: int) -> int:
+        async with db.session() as s:
+            # two statements in one transaction + a parameterised query: exercises statement naming
+            await s.execute(text("select count(*) from tenants"))
+            return int((await s.execute(text("select :i + 1"), {"i": i})).scalar_one())
+
+    try:
+        results = await asyncio.gather(*(one(i) for i in range(60)))
+        assert results == [i + 1 for i in range(60)]
+    finally:
+        await db.dispose()

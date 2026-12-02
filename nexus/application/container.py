@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
@@ -55,8 +56,6 @@ _CHECKPOINT_SETUP_LOCK = 0x4E455855  # "NEXU"
 
 
 async def _acquire_advisory_lock(conn: Any, key: int, timeout_s: float = 60.0) -> None:
-    import asyncio
-
     deadline = asyncio.get_running_loop().time() + timeout_s
     while True:
         cur = await conn.execute("select pg_try_advisory_lock(%s) as ok", (key,))
@@ -69,6 +68,75 @@ async def _acquire_advisory_lock(conn: Any, key: int, timeout_s: float = 60.0) -
         await asyncio.sleep(0.2)
 
 
+async def _checkpoint_schema_current(saver: Any) -> bool:
+    """True when every LangGraph checkpoint migration is already applied (skip setup on warm paths)."""
+    from psycopg_pool import AsyncConnectionPool
+
+    sql = "select max(v) as v from checkpoint_migrations"
+    try:
+        if isinstance(saver.conn, AsyncConnectionPool):
+            async with saver.conn.connection() as conn:
+                row = await (await conn.execute(sql)).fetchone()
+        else:
+            row = await (await saver.conn.execute(sql)).fetchone()
+    except Exception:  # table missing on a fresh database
+        return False
+    latest = row["v"] if isinstance(row, dict) else (row[0] if row else None)
+    return latest is not None and int(latest) >= len(saver.MIGRATIONS) - 1
+
+
+async def _postgres_checkpointer(url: str, settings: Settings, stack: AsyncExitStack) -> BaseCheckpointSaver:
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+    if settings.transaction_pooler:
+        # PgBouncer/Supavisor transaction mode: a small client pool that re-checks connections the
+        # pooler may have dropped, autocommit, and no server-side prepared statements.
+        from psycopg.rows import dict_row
+        from psycopg_pool import AsyncConnectionPool
+
+        pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
+            url,
+            min_size=1,
+            max_size=4,
+            open=False,
+            check=AsyncConnectionPool.check_connection,
+            kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row},
+        )
+        await pool.open()
+        stack.push_async_callback(pool.close)
+        saver = AsyncPostgresSaver(conn=pool)
+        if not await _checkpoint_schema_current(saver):
+            # Session-level advisory locks are meaningless behind a transaction pooler; setup() is
+            # idempotent per migration, so retry when a concurrent cold start wins the race.
+            for attempt in range(5):
+                try:
+                    await saver.setup()
+                    break
+                except Exception as exc:
+                    if await _checkpoint_schema_current(saver):
+                        break
+                    if attempt == 4:
+                        raise
+                    log.warning("checkpoint setup raced (%s); retrying", type(exc).__name__)
+                    await asyncio.sleep(0.3 * (attempt + 1))
+        return saver
+
+    saver = await stack.enter_async_context(AsyncPostgresSaver.from_conn_string(url))
+    if await _checkpoint_schema_current(saver):
+        return saver
+    # Concurrent cold starts (serverless, multi-replica) race on the checkpoint_migrations table;
+    # serialise setup() with a session-level advisory lock on the saver's own connection. Poll with
+    # pg_try_advisory_lock: a blocked pg_advisory_lock statement keeps a snapshot open, and the
+    # CREATE INDEX CONCURRENTLY inside setup() would then wait on it (deadlock).
+    conn: Any = saver.conn  # from_conn_string() yields a single AsyncConnection
+    await _acquire_advisory_lock(conn, _CHECKPOINT_SETUP_LOCK)
+    try:
+        await saver.setup()
+    finally:
+        await conn.execute("select pg_advisory_unlock(%s)", (_CHECKPOINT_SETUP_LOCK,))
+    return saver
+
+
 async def _checkpointer(settings: Settings, stack: AsyncExitStack) -> BaseCheckpointSaver:
     url = settings.checkpoint_url
     if url is None:
@@ -78,20 +146,7 @@ async def _checkpointer(settings: Settings, stack: AsyncExitStack) -> BaseCheckp
         else:
             url = settings.database_url.replace("+asyncpg", "")
     if url.startswith("postgres"):
-        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-
-        saver = await stack.enter_async_context(AsyncPostgresSaver.from_conn_string(url))
-        # Concurrent cold starts (serverless, multi-replica) race on the checkpoint_migrations table;
-        # serialise setup() with a session-level advisory lock on the saver's own connection. Poll with
-        # pg_try_advisory_lock: a blocked pg_advisory_lock statement keeps a snapshot open, and the
-        # CREATE INDEX CONCURRENTLY inside setup() would then wait on it (deadlock).
-        conn: Any = saver.conn  # from_conn_string() yields a single AsyncConnection
-        await _acquire_advisory_lock(conn, _CHECKPOINT_SETUP_LOCK)
-        try:
-            await saver.setup()
-        finally:
-            await conn.execute("select pg_advisory_unlock(%s)", (_CHECKPOINT_SETUP_LOCK,))
-        return saver
+        return await _postgres_checkpointer(url, settings, stack)
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
     saver_sql = await stack.enter_async_context(AsyncSqliteSaver.from_conn_string(url))

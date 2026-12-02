@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from uuid import uuid4
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from nexus.config import Settings
 
@@ -14,7 +16,19 @@ from nexus.config import Settings
 class Database:
     def __init__(self, settings: Settings) -> None:
         kwargs: dict[str, object] = {"pool_pre_ping": True}
-        if not settings.is_sqlite:
+        if settings.transaction_pooler:
+            # The external pooler owns pooling: hold a client connection only for the duration of a
+            # session, and never rely on named prepared statements (a later transaction may land on a
+            # different server connection).
+            kwargs = {
+                "poolclass": NullPool,
+                "connect_args": {
+                    "statement_cache_size": 0,  # asyncpg's own cache
+                    "prepared_statement_cache_size": 0,  # SQLAlchemy adapter cache
+                    "prepared_statement_name_func": lambda: f"__asyncpg_{uuid4().hex}__",
+                },
+            }
+        elif not settings.is_sqlite:
             kwargs.update(pool_size=settings.db_pool_size, max_overflow=settings.db_max_overflow)
         self.engine: AsyncEngine = create_async_engine(settings.database_url, **kwargs)
         if settings.is_sqlite:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -40,6 +41,9 @@ class Settings(BaseSettings):
     db_pool_size: int = 10
     db_max_overflow: int = 20
     checkpoint_url: str | None = None  # defaults to a sqlite file / database_url (postgres)
+    # "transaction" for PgBouncer/Supavisor transaction pooling (serverless): no client-side pool, no
+    # server-side prepared statements, no session-level locks. "auto" detects Supabase's port 6543.
+    db_pooler: Literal["none", "transaction", "auto"] = "auto"
 
     # Security
     jwt_secret: SecretStr = SecretStr("")
@@ -130,6 +134,14 @@ class Settings(BaseSettings):
                     "SQLite is not supported in production; set NEXUS_DATABASE_URL to PostgreSQL"
                 )
         return self
+
+    @property
+    def transaction_pooler(self) -> bool:
+        if self.is_sqlite or self.db_pooler == "none":
+            return False
+        if self.db_pooler == "transaction":
+            return True
+        return ":6543/" in self.database_url
 
     @property
     def is_sqlite(self) -> bool:

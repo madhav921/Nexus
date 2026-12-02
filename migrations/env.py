@@ -6,10 +6,10 @@ import asyncio
 
 from alembic import context
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import create_async_engine
 
 from nexus.config import get_settings
 from nexus.infrastructure.db.models import Base
+from nexus.infrastructure.db.session import Database
 from nexus.infrastructure.db.vector_search import is_ann_index
 
 target_metadata = Base.metadata
@@ -37,7 +37,8 @@ def _run(connection: Connection) -> None:
 
 
 async def _online() -> None:
-    engine = create_async_engine(get_settings().database_url)
+    # Same engine options as the app, so migrations also work through a transaction pooler.
+    engine = Database(get_settings()).engine
     async with engine.connect() as conn:
         await conn.run_sync(_run)
     await engine.dispose()

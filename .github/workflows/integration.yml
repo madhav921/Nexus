@@ -34,6 +34,29 @@ jobs:
           .venv/bin/alembic upgrade head
       - name: API, ingestion, MCP, workflow and Postgres tests
         run: .venv/bin/pytest -q tests/integration tests/security tests/unit/test_workflow.py
+      - name: Postgres tests through a transaction-mode pooler (Supabase :6543 / Supavisor behaviour)
+        run: |
+          sudo apt-get install -y -qq pgbouncer >/dev/null
+          mkdir -p /tmp/pgb
+          printf '"nexus" "ci-only-password"\n' > /tmp/pgb/userlist.txt
+          cat > /tmp/pgb/pgbouncer.ini <<'INI'
+          [databases]
+          * = host=127.0.0.1 port=5432
+          [pgbouncer]
+          listen_addr = 127.0.0.1
+          listen_port = 6543
+          auth_type = plain
+          auth_file = /tmp/pgb/userlist.txt
+          pool_mode = transaction
+          default_pool_size = 4
+          max_client_conn = 500
+          max_prepared_statements = 0
+          ignore_startup_parameters = extra_float_digits,options,search_path
+          unix_socket_dir =
+          INI
+          pgbouncer -d /tmp/pgb/pgbouncer.ini
+          NEXUS_TEST_POSTGRES_URL=postgresql+asyncpg://nexus:ci-only-password@127.0.0.1:6543/nexus \
+            .venv/bin/pytest -q tests/integration/test_postgres.py
       - name: Celery worker end-to-end
         run: |
           .venv/bin/celery -A nexus.workers.celery_app worker -l warning --concurrency 1 &
