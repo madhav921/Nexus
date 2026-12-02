@@ -36,7 +36,7 @@ jobs:
         run: .venv/bin/pytest -q tests/integration tests/security tests/unit/test_workflow.py
       - name: Postgres tests through a transaction-mode pooler (Supabase :6543 / Supavisor behaviour)
         run: |
-          sudo apt-get install -y -qq pgbouncer >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq pgbouncer >/dev/null
           mkdir -p /tmp/pgb
           printf '"nexus" "ci-only-password"\n' > /tmp/pgb/userlist.txt
           cat > /tmp/pgb/pgbouncer.ini <<'INI'
