@@ -210,3 +210,103 @@ async def test_registration_can_be_disabled(settings, services):
             "/api/v1/auth/register", json={"email": "n@x.io", "password": PASSWORD, "organisation": "Org N"}
         )
     assert r.status_code == 403
+
+
+async def test_account_lockout_holds_across_instances(settings, services):
+    """Failed logins are counted in the audit log, so the lockout is shared by every process/instance."""
+    import httpx
+
+    from nexus.api.main import create_app
+
+    s = settings.model_copy(update={"login_max_failures": 3})
+    services.auth.settings = s
+    app_a, app_b = create_app(s, services), create_app(s, services)  # two "instances"
+    ta, tb = httpx.ASGITransport(app=app_a), httpx.ASGITransport(app=app_b)
+    async with (
+        httpx.AsyncClient(transport=ta, base_url="http://a") as a,
+        httpx.AsyncClient(transport=tb, base_url="http://b") as b,
+    ):
+        await register_and_login(a, "victim@x.io")
+        other = await register_and_login(a, "bystander@x.io")
+        for c in (a, b, a):
+            r = await c.post(
+                "/api/v1/auth/login", json={"email": "victim@x.io", "password": "wrong-pass-123"}
+            )
+            assert r.status_code == 401
+        r = await b.post("/api/v1/auth/login", json={"email": "victim@x.io", "password": PASSWORD})
+        assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limited"
+        assert (
+            await b.post("/api/v1/auth/login", json={"email": "bystander@x.io", "password": PASSWORD})
+        ).status_code == 200
+        assert other
+
+
+async def test_client_ip_header_is_only_trusted_when_configured(settings, services):
+    import httpx
+
+    from nexus.api.main import create_app
+
+    async def codes(cfg):
+        app = create_app(settings.model_copy(update=cfg), services)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            out = []
+            for i in range(4):
+                r = await c.post(
+                    "/api/v1/auth/login",
+                    json={"email": f"ip{i}@x.io", "password": "wrong-pass-123"},
+                    headers={"x-real-ip": f"203.0.113.{i}"},
+                )
+                out.append(r.status_code)
+            return out
+
+    # untrusted header: all requests share the socket peer -> limited after 2
+    assert (await codes({"auth_rate_limit_per_minute": 2}))[-1] == 429
+    # trusted edge header: each client gets its own bucket
+    assert set(await codes({"auth_rate_limit_per_minute": 2, "client_ip_header": "x-real-ip"})) == {401}
+
+
+async def test_every_api_route_requires_authentication(client):
+    """Route inventory: nothing under /api/v1 is reachable anonymously except the auth entry points."""
+    import re
+
+    public = {"/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/refresh", "/api/v1/auth/logout"}
+    schema = (await client.get("/openapi.json")).json()
+    checked = 0
+    for path, ops in schema["paths"].items():
+        if not path.startswith("/api/") or path in public:
+            continue
+        concrete = re.sub(r"\{[^}]+\}", "x" * 8, path)
+        for method in ops:
+            r = await client.request(method.upper(), concrete, json={})
+            assert r.status_code == 401, f"{method.upper()} {path} -> {r.status_code}"
+            checked += 1
+    assert checked > 25, checked
+
+
+async def test_observe_endpoints_are_tenant_scoped(client):
+    a = await register_and_login(client, "obs-a@x.io", "OrgA")
+    b = await register_and_login(client, "obs-b@x.io", "OrgB")
+    r = await client.post("/api/v1/incidents/demo", json={"scenario": "service_crash"}, headers=auth(a))
+    inc = (await client.get(f"/api/v1/incidents/{r.json()['id']}", headers=auth(a))).json()
+    win = {"start": inc["window_start"], "end": inc["window_end"]}
+    get = lambda path, h: client.get(f"/api/v1/observe/{path}", params=win, headers=auth(h))  # noqa: E731
+    assert (await get("catalog", a)).json()["series"]  # tenant A sees its telemetry
+    cat_b = (await get("catalog", b)).json()
+    assert cat_b["series"] == [] and cat_b["metrics"] == []  # B only gets the static demo topology names
+    assert inc["id"] not in (await get("events", b)).text
+    assert (await get("logs", b)).json()["events"] == []
+    assert (await get("logs", a)).json()["events"]
+    watch = (await get("watchlist", b)).json()
+    assert all(row.get("status") == "no_data" for row in watch.get("services", watch.get("rows", [])))
+
+
+async def test_demo_runs_are_capped_per_tenant(client, services):
+    services.incidents.c.settings = services.incidents.c.settings.model_copy(update={"demo_daily_limit": 2})
+    h = await register_and_login(client, "quota@x.io", "Quota")
+    codes = [
+        (
+            await client.post("/api/v1/incidents/demo", json={"scenario": "service_crash"}, headers=auth(h))
+        ).status_code
+        for _ in range(3)
+    ]
+    assert codes[:2] != [429, 429] and codes[-1] == 429

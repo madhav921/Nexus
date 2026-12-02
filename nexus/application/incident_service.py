@@ -8,7 +8,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 
 from nexus.application.auth_service import Principal
 from nexus.application.container import Container
@@ -16,6 +16,7 @@ from nexus.application.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
+    RateLimited,
     ValidationFailed,
     public_error,
 )
@@ -28,11 +29,15 @@ from nexus.domain.investigation import (
     RootCauseHypothesis,
 )
 from nexus.infrastructure.db.models import (
+    ChangeEventRecord,
     EvidenceRecord,
     Incident,
     Investigation,
     InvestigationEvent,
+    MetricPointRecord,
     RemediationActionRecord,
+    SpanRecord,
+    TelemetryEventRecord,
 )
 from nexus.remediation.service import ActionExecutor, SimulationExecutor, plan_remediation
 from nexus.simulation.generator import Simulator
@@ -145,12 +150,41 @@ class IncidentService:
         return list(rows), int(total)
 
     # ------------------------------------------------------------------ demo environment
+    async def _enforce_demo_quota(self, p: Principal) -> None:
+        """Each demo writes ~20k telemetry rows: cap runs per tenant per day and age out old demo data."""
+        now = datetime.now(UTC)
+        async with self.c.db.session() as s:
+            recent = await s.scalar(
+                select(func.count())
+                .select_from(Incident)
+                .where(
+                    Incident.tenant_id == p.tenant_id,
+                    Incident.environment == "demo",
+                    Incident.created_at >= now - timedelta(days=1),
+                )
+            )
+            if int(recent or 0) >= self.c.settings.demo_daily_limit:
+                raise RateLimited(
+                    f"demo limit reached ({self.c.settings.demo_daily_limit} per 24h for this organisation)"
+                )
+            cutoff = now - timedelta(days=self.c.settings.demo_retention_days)
+            for model, col in (
+                (TelemetryEventRecord, TelemetryEventRecord.timestamp),
+                (MetricPointRecord, MetricPointRecord.timestamp),
+                (SpanRecord, SpanRecord.start),
+                (ChangeEventRecord, ChangeEventRecord.timestamp),
+            ):
+                await s.execute(delete(model).where(model.tenant_id == p.tenant_id, col < cutoff))
+
     async def create_demo(self, p: Principal, scenario: str) -> Incident:
         """Generate scenario telemetry ending *now* into the tenant's store and open a symptom-level incident."""
         try:
             spec = get_scenario(scenario)
         except KeyError as exc:
             raise ValidationFailed(str(exc)) from exc
+        if p.role == "viewer":
+            raise ForbiddenError("viewers cannot create demo incidents")
+        await self._enforce_demo_quota(p)
         start = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=spec.duration_min)
         sim = Simulator(spec, start=start)
         await write_result(self.c.store, p.tenant_id, sim.generate())

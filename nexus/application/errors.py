@@ -35,6 +35,11 @@ class ConflictError(AppError):
     code = "conflict"
 
 
+class RateLimited(AppError):
+    status_code = 429
+    code = "rate_limited"
+
+
 class ServiceUnavailable(AppError):
     status_code = 503
     code = "service_unavailable"

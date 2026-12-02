@@ -59,6 +59,15 @@ class Settings(BaseSettings):
     upload_dir: str = "./data/uploads"
     reports_dir: str = "./reports"  # evaluation runs write benchmark.json/.md here
     auth_rate_limit_per_minute: int = 20
+    # Header carrying the real client IP, set (and overwritten) by a trusted edge, e.g. "x-real-ip" on
+    # Vercel or "x-forwarded-for" behind your own proxy. Unset: use the socket peer (never trust headers).
+    client_ip_header: str | None = None
+    # Account lockout that also holds across serverless instances (counts failures in the audit log).
+    login_max_failures: int = 10
+    login_lockout_minutes: int = 15
+    # Demo environment guard rails (each demo run writes ~20k telemetry rows)
+    demo_daily_limit: int = 25
+    demo_retention_days: int = 7
     api_rate_limit_per_minute: int = 600
 
     # Tasks

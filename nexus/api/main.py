@@ -88,6 +88,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         version=__version__,
         lifespan=lifespan,
         docs_url=None if prod else "/docs",
+        openapi_url=None if prod else "/openapi.json",
         redoc_url=None if prod else "/redoc",
         description="Agentic incident investigation: multi-signal telemetry correlation, evidence-backed "
         "root cause analysis, network investigation and verified remediation.",
@@ -99,6 +100,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         RateLimiter,
         per_minute=settings.api_rate_limit_per_minute,
         auth_per_minute=settings.auth_rate_limit_per_minute,
+        client_ip_header=settings.client_ip_header,
     )
     app.add_middleware(
         BodySizeLimit,

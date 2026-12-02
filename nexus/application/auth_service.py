@@ -5,12 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
-from nexus.application.errors import AuthError, ConflictError, ForbiddenError, ValidationFailed
+from nexus.application.errors import AuthError, ConflictError, ForbiddenError, RateLimited, ValidationFailed
 from nexus.config import Settings
 from nexus.infrastructure.db.audit import DbAudit
-from nexus.infrastructure.db.models import RefreshToken, Tenant, User
+from nexus.infrastructure.db.models import AuditLog, RefreshToken, Tenant, User
 from nexus.infrastructure.db.session import Database
 from nexus.security.auth import (
     create_access_token,
@@ -97,8 +97,30 @@ class AuthService:
         )
         return p
 
+    async def _recent_failures(self, email: str) -> int:
+        since = datetime.now(UTC) - timedelta(minutes=self.settings.login_lockout_minutes)
+        async with self.db.session() as s:
+            n = await s.scalar(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(
+                    AuditLog.action == "auth:login",
+                    AuditLog.outcome == "failure",
+                    AuditLog.actor == email[:100],
+                    AuditLog.created_at >= since,
+                )
+            )
+        return int(n or 0)
+
     async def login(self, email: str, password: str) -> TokenPair:
         email = email.strip().lower()
+        # Per-account lockout backed by the audit log, so it holds across processes and serverless
+        # instances (the per-IP limiter is per instance unless Redis is configured).
+        if await self._recent_failures(email) >= self.settings.login_max_failures:
+            await self.audit.record(None, email, "auth:login", None, "locked", {})
+            raise RateLimited(
+                f"too many failed sign-in attempts; try again in {self.settings.login_lockout_minutes} minutes"
+            )
         async with self.db.session() as s:
             user = (await s.execute(select(User).where(User.email == email))).scalar_one_or_none()
         ok = verify_password(password, user.password_hash if user else _DUMMY_HASH)

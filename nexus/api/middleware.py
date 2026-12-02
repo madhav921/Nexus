@@ -138,19 +138,19 @@ class RateLimiter:
         per_minute: int,
         auth_per_minute: int,
         redis: Any = None,
-        trust_proxy: bool = False,
+        client_ip_header: str | None = None,
     ) -> None:
         self.app = app
         self.limits = {"api": per_minute, "auth": auth_per_minute}
         self.redis = redis
-        self.trust_proxy = trust_proxy
+        self.client_ip_header = client_ip_header.lower().encode() if client_ip_header else None
         self.windows: dict[str, deque[float]] = defaultdict(deque)
 
     def _client(self, scope: Scope) -> str:
-        if self.trust_proxy:
-            fwd = dict(scope.get("headers") or []).get(b"x-forwarded-for")
+        if self.client_ip_header:
+            fwd = dict(scope.get("headers") or []).get(self.client_ip_header)
             if fwd:
-                return fwd.decode().split(",")[0].strip()[:64]
+                return fwd.decode(errors="replace").split(",")[0].strip()[:64]
         client = scope.get("client")
         return client[0] if client else "unknown"
 
