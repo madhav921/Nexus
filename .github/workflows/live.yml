@@ -17,8 +17,8 @@ jobs:
       NEXUS_JWT_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
       GRAFANA_ADMIN_PASSWORD: ci-only-grafana
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       - run: uv venv -p 3.12 && uv pip install -e ".[dev]"
       - run: cp .env.example .env && sudo sysctl -w vm.max_map_count=262144
       - name: Files Fluent Bit tails (the smoke test appends Zeek/Suricata records)
@@ -54,8 +54,8 @@ jobs:
       GRAFANA_ADMIN_PASSWORD: ci-only-grafana
       LANGFUSE_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       - run: uv venv -p 3.12 && uv pip install -e ".[dev]"
       - run: cp .env.example .env
       - name: Start Langfuse v3 (web, worker, ClickHouse, MinIO, Postgres, Redis)
@@ -100,8 +100,8 @@ jobs:
       NEXUS_KAFKA_BOOTSTRAP: localhost:9092
       NEXUS_DATABASE_URL: sqlite+aiosqlite:///./kafka-smoke.db
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       - run: uv venv -p 3.12 && uv pip install -e ".[dev,kafka]"
       - name: Wait for broker
         run: |
