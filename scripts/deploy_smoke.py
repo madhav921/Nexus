@@ -1,6 +1,6 @@
 """Post-deploy smoke test against a running Nexus instance (stdlib only, no repo install needed).
 
-    python scripts/deploy_smoke.py https://your-deployment.example
+    python scripts/deploy_smoke.py https://your-deployment.example [--burst 60] [--scenarios brute_force,port_scan]
 
 Registers a throwaway organisation, runs a demo incident end to end (with NEXUS_TASK_BACKEND=sync the
 request returns once the investigation reached the approval gate; otherwise it polls), and checks the
@@ -40,6 +40,10 @@ def call(base: str, method: str, path: str, body: Any = None, token: str | None 
         return status, json.loads(raw) if raw else None
     except json.JSONDecodeError:
         return status, raw[:200]
+
+
+def _arg(name: str, default: str) -> str:
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 
 
 def check(cond: bool, what: str, detail: Any = "") -> None:
@@ -92,12 +96,40 @@ def main(base: str) -> None:
     s, b = call(base, "GET", f"/api/v1/observe/series?metric=error_rate&{win}", token=tok)
     check(s == 200, "GET /api/v1/observe/series", b)
 
+    s, b = call(base, "GET", f"/api/v1/network/findings?{win}", token=tok)
+    check(s == 200, "GET /api/v1/network/findings (Zeek + Suricata analysers)", b)
+
+    # The ops terminal fires ~8 requests per refresh; many tabs/users multiply that. Burst the read
+    # endpoints concurrently: with a transaction pooler there must be no 5xx (previously EMAXCONNSESSION).
+    burst = int(_arg("--burst", "0"))
+    if burst:
+        from concurrent.futures import ThreadPoolExecutor
+
+        paths = [
+            f"/api/v1/observe/{x}?{win}" for x in ("watchlist", "logs", "events", "log-volume", "catalog")
+        ]
+        paths += ["/api/v1/incidents", f"/api/v1/observe/series?metric=error_rate&{win}"]
+        jobs = [paths[i % len(paths)] for i in range(burst)]
+        with ThreadPoolExecutor(max_workers=min(burst, 40)) as pool:
+            statuses = list(pool.map(lambda path: call(base, "GET", path, token=tok)[0], jobs))
+        bad = [st for st in statuses if st >= 500]
+        check(not bad, f"{burst} concurrent dashboard reads without 5xx", sorted(set(statuses)))
+
+    scenarios = _arg("--scenarios", "")
+    for sc in [x for x in scenarios.split(",") if x]:
+        s, b = call(base, "POST", "/api/v1/incidents/demo", {"scenario": sc}, tok)
+        check(s in (200, 201, 202), f"demo {sc}: created", b)
+        s, i2 = call(base, "GET", f"/api/v1/incidents/{b['id']}", token=tok)
+        check(
+            i2.get("status") == "awaiting_approval" and i2.get("has_report"), f"demo {sc}: report ready", i2
+        )
+
     s, b = call(base, "GET", "/")
     check(s == 200, "GET / (ops terminal UI)")
     print(f"smoke passed in {time.monotonic() - t0:.1f}s")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) < 2 or sys.argv[1].startswith("-"):
         sys.exit(__doc__)
     main(sys.argv[1])
