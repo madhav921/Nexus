@@ -70,29 +70,48 @@ The database is Supabase PostgreSQL (pgvector) in the same region (Mumbai: Verce
    ```
 2. Apply the schema: `alembic upgrade head` with `NEXUS_DATABASE_URL` pointing at the pooler (below), or
    `alembic upgrade head --sql` and run the output in the SQL editor with `set local search_path = nexus, extensions;`.
-3. Connection string: the **session** pooler on port 5432, user `<role>.<project-ref>`. Vercel has no IPv6 for the
-   direct host, and the transaction pooler (6543) breaks prepared statements. The pooler host is shown under
-   *Connect* in the Supabase dashboard: it is `aws-0-<region>…` or `aws-1-<region>…` depending on the project, and the
-   wrong one fails with `tenant/user … not found`.
+3. Connection string: the **transaction** pooler on port **6543**, user `<role>.<project-ref>`. Vercel has no IPv6
+   for the direct host. Do not use the session pooler (5432) on serverless: every warm function instance keeps its
+   connections, and Supavisor's session mode refuses new clients at its pool size
+   (`EMAXCONNSESSION max clients reached in session mode`), which showed up as 500s on every page of the first live
+   deployment. Port 6543 switches Nexus to transaction-pooler mode automatically (`NEXUS_DB_POOLER=auto`; set
+   `transaction` to be explicit): no client-side pool, no server-side prepared statements, a small checked psycopg
+   pool for the LangGraph checkpointer, and no session-level locks. The pooler host is shown under *Connect* in the
+   Supabase dashboard: it is `aws-0-<region>…` or `aws-1-<region>…` depending on the project, and the wrong one fails
+   with `tenant/user … not found`.
 4. Create the Vercel project from the GitHub repo and set environment variables:
 
 | Variable | Value |
 |---|---|
 | `NEXUS_ENVIRONMENT` | `production` |
-| `NEXUS_DATABASE_URL` | `postgresql+asyncpg://nexus_app.<ref>:<password>@aws-N-<region>.pooler.supabase.com:5432/postgres` (mark *sensitive*) |
+| `NEXUS_DATABASE_URL` | `postgresql+asyncpg://nexus_app.<ref>:<password>@aws-N-<region>.pooler.supabase.com:6543/postgres` (mark *sensitive*) |
+| `NEXUS_DB_POOLER` | `transaction` |
 | `NEXUS_JWT_SECRET` | 48+ random characters (mark *sensitive*) |
 | `NEXUS_TASK_BACKEND` | `sync` (work completes inside the request; investigations pause at approval) |
-| `NEXUS_DB_POOL_SIZE` / `NEXUS_DB_MAX_OVERFLOW` | `3` / `2` (free-tier pooler limits) |
+| `NEXUS_CLIENT_IP_HEADER` | `x-real-ip` (Vercel overwrites it, so per-client rate limits see the real caller) |
 | `NEXUS_REPORTS_DIR` | `/tmp/reports` |
 | `NEXUS_ALLOW_REGISTRATION` | `true` for a public demo, `false` otherwise |
 
-5. Verify: `python scripts/deploy_smoke.py https://<your-deployment>` (stdlib only). It registers a throwaway org,
-   runs a demo investigation to the approval gate, reads the report and calls every ops-terminal endpoint.
+5. Verify:
+   - `python scripts/deploy_smoke.py https://<your-deployment> --burst 120 --scenarios brute_force,port_scan`
+     (stdlib only): registers a throwaway org, runs demo investigations to the approval gate, reads the reports,
+     calls every ops-terminal endpoint and the network analyser, and fires concurrent dashboard reads that must not 5xx.
+   - `python scripts/ui_check.py --base https://<your-deployment>` (Playwright): every page, every demo scenario,
+     knowledge search, approval and the network analyser in a real browser; fails on any error banner, page or
+     console error, or API response >= 400.
 
-If the database is unreachable at cold start, the function stays up: `/health` and the UI answer, services are retried
-per request, `/ready` returns 503, and the cause is logged on one credential-redacted line
-(`service initialisation failed: …`). Concurrent cold starts serialise the LangGraph checkpointer `setup()` with a
-Postgres advisory lock.
+Failure behaviour:
+- Database unreachable at cold start: the function stays up (`/health`, UI), services are retried per request,
+  `/ready` returns 503, and the cause is logged on one credential-redacted line (`service initialisation failed: …`).
+- Connection-level database errors on a request return **503 + Retry-After**; the UI retries a failed read once.
+- Infrastructure error text (driver messages, hosts, SQL) never reaches the UI or reports; users see
+  `<tool>: internal error (<Type>)` and operators get the full text in logs and the audit record.
+- An investigation whose request died (timeout, instance recycled) is marked failed on the next cold start with a
+  "use Re-investigate" note, and its incident is reopened, instead of being re-run inside the cold start.
+- Login lockout (10 failures / 15 min per account) is counted in the audit log, so it holds across instances.
+  Per-IP rate limits are per instance unless `NEXUS_REDIS_URL` is set.
+- Each demo writes ~20k telemetry rows: 25 demo runs per organisation per 24h, demo telemetry older than 7 days is
+  aged out (`NEXUS_DEMO_DAILY_LIMIT`, `NEXUS_DEMO_RETENTION_DAYS`).
 
-Trade-offs: no Celery/Redis (rate limits are per instance), SSE progress is mostly unnecessary because sync mode returns
+Trade-offs: no Celery/Redis, SSE progress is mostly unnecessary because sync mode returns
 after the investigation step completes, and cold starts build the container (~1–2 s). The function bundle is ~190 MB.
