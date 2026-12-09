@@ -7,7 +7,7 @@ sqlalchemy[asyncio]==2.1.9
 asyncpg==0.32.0
 alembic==1.20.1
 pgvector==0.5.1
-langgraph==1.2.24
+langgraph==1.2.25
 langgraph-checkpoint==4.3.2
 langgraph-checkpoint-postgres==3.2.1
 psycopg[binary]==3.3.9
