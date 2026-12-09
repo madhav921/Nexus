@@ -1,5 +1,5 @@
 # Runtime deps for the Vercel deployment (generated from pyproject.toml; Celery/SQLite omitted).
-fastapi==0.165.0
+fastapi==0.165.2
 uvicorn==0.55.0
 pydantic==2.14.4
 pydantic-settings==2.16.3
