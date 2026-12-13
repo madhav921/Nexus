@@ -8,7 +8,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---- python dependencies
-FROM python:3.12-slim AS builder
+FROM python:3.13-slim AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /app
 RUN python -m venv /venv
@@ -19,7 +19,7 @@ RUN /venv/bin/pip install --upgrade pip setuptools && /venv/bin/pip install . \
     && /venv/bin/pip uninstall -y pip
 
 # ---- runtime (non-root)
-FROM python:3.12-slim AS runtime
+FROM python:3.13-slim AS runtime
 ENV PATH=/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 NEXUS_LOG_JSON=true
 RUN groupadd --system nexus && useradd --system --gid nexus --home /app --shell /usr/sbin/nologin nexus \
     && apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends curl \
