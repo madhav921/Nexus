@@ -20,11 +20,11 @@ dependencies = [
     "langgraph-checkpoint==4.4.1",
     "langgraph-checkpoint-sqlite==3.2.0",
     "langgraph-checkpoint-postgres==3.3.0",
-    "psycopg[binary]==3.3.9",
+    "psycopg[binary]==3.3.10",
     "drain3==0.9.11",
     "pyjwt==2.15.1",
     "argon2-cffi==25.1.0",
-    "redis==8.2.0",
+    "redis==8.2.1",
     "celery==5.7.0",
     "httpx==0.29.0",
     "mcp==2.3.0",
@@ -33,7 +33,7 @@ dependencies = [
     "opentelemetry-api==1.46.2",
     "opentelemetry-sdk==1.46.2",
     "opentelemetry-exporter-otlp-proto-http==1.46.2",
-    "python-multipart==0.0.34",
+    "python-multipart==0.0.37",
 ]
 
 [project.optional-dependencies]
@@ -42,8 +42,8 @@ browser = ["playwright==1.66.1"]
 dev = [
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
-    "ruff==0.17.6",
-    "mypy==2.4.1",
+    "ruff==0.17.8",
+    "mypy==2.5.0",
 ]
 
 [project.scripts]
