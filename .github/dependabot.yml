@@ -9,10 +9,21 @@ updates:
     directory: /
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    # The OTel api/sdk/exporter pins must move together or the install is unsatisfiable.
+    groups: { opentelemetry: { patterns: ["opentelemetry-*"] } }
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    ignore:
+      # typescript-eslint 8.x declares peer typescript ">=4.8.4 <6.1.0"; TS 7 breaks `npm ci`.
+      # Lift this when typescript-eslint widens its peer range.
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
+    ignore:
+      # Stay on Node LTS lines (even majors); odd majors are short-lived.
+      - dependency-name: node
+        versions: ["27.x", "29.x"]
