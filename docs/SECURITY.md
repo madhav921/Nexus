@@ -39,17 +39,9 @@ internal network (enable it if you expose OpenSearch), Redis protected mode.
 size limits, upload validation, SQL-injection-shaped inputs, safe errors, redaction, prompt injection, tool
 authorization/validation/budgets and LLM evidence fabrication. CI adds pip-audit, npm audit, gitleaks, bandit and Trivy.
 
-## Known accepted risk: orjson (Dec 2026)
+## orjson (Dec 2026)
 
-orjson up to 3.13.0 (the latest release) has unpatched advisories disclosed by Trail of Bits on 10 Dec 2026:
-heap overflows in `dumps()` and a key-cache collision / use-after-free in `loads()`
-(PYSEC-2026-4403..4406). No fixed release exists and downgrading does not help.
-
-Nexus does not use orjson. It is pulled in transitively by `langsmith`, `langgraph-sdk` and the LangGraph
-store backends. None of those run in Nexus request paths: the checkpointer uses its own serializer, LangSmith
-tracing is off, and Nexus does not use the LangGraph SDK client or the Store. `tests/security/test_orjson_exposure.py`
-fails if any Nexus module imports orjson, or if orjson (including LangSmith's bound copy) is called during a full
-investigation.
-
-The CI `pip-audit` step ignores these four IDs explicitly. Remove the ignores as soon as a fixed orjson ships.
-Until then, **do not enable LangSmith tracing** (`LANGSMITH_TRACING`): it serializes run data with orjson.
+orjson up to 3.13.0 has unpatched advisories disclosed by Trail of Bits on 10 Dec 2026 (PYSEC-2026-4403..4406).
+Nexus never used it directly, and since langgraph 1.3.5 / langsmith 0.18 it is no longer installed at all.
+CI's pip-audit fails if a dependency reintroduces it, and `tests/security/test_orjson_exposure.py` fails if
+Nexus code imports it.

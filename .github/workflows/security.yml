@@ -11,14 +11,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - run: uv venv -p 3.12 && uv pip install -e . pip-audit
-      # orjson <= 3.13.0 (latest) has unpatched advisories (Trail of Bits, Dec 2026) with no fixed release.
-      # Nexus never calls orjson; it is only a transitive dep of langsmith / langgraph-sdk / langgraph store,
-      # none of which run in Nexus request paths (guarded by tests/security/test_orjson_exposure.py).
-      # Remove these ignores as soon as a fixed orjson ships. See docs/SECURITY.md.
-      - run: >-
-          .venv/bin/pip-audit --skip-editable --progress-spinner off
-          --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404
-          --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
+      - run: .venv/bin/pip-audit --skip-editable --progress-spinner off
       - run: cd frontend && npm ci && npm audit --audit-level=high
   secrets:
     runs-on: ubuntu-latest
