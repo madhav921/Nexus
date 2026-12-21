@@ -10,7 +10,10 @@ updates:
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
     # The OTel api/sdk/exporter pins must move together or the install is unsatisfiable.
-    groups: { opentelemetry: { patterns: ["opentelemetry-*"] } }
+    groups:
+      opentelemetry: { patterns: ["opentelemetry-*"] }
+      # langgraph pins a minimum langgraph-checkpoint; the checkpoint backends must move with it.
+      langgraph: { patterns: ["langgraph", "langgraph-*"] }
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: weekly }
