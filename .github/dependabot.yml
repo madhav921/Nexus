@@ -14,10 +14,14 @@ updates:
       opentelemetry: { patterns: ["opentelemetry-*"] }
       # langgraph pins a minimum langgraph-checkpoint; the checkpoint backends must move with it.
       langgraph: { patterns: ["langgraph", "langgraph-*"] }
+      # Everything else that is a minor/patch bump lands as one weekly PR instead of one per package.
+      python-minor-patch: { patterns: ["*"], update-types: ["minor", "patch"] }
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    groups:
+      frontend-minor-patch: { patterns: ["*"], update-types: ["minor", "patch"] }
     ignore:
       # typescript-eslint 8.x declares peer typescript ">=4.8.4 <6.1.0"; TS 7 breaks `npm ci`.
       # Lift this when typescript-eslint widens its peer range.
