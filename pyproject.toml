@@ -10,7 +10,7 @@ dependencies = [
     "fastapi==0.168.3",
     "uvicorn[standard]==0.55.0",
     "pydantic==2.14.4",
-    "pydantic-settings==2.16.3",
+    "pydantic-settings==2.16.4",
     "sqlalchemy[asyncio]==2.1.10",
     "aiosqlite==0.22.1",
     "asyncpg==0.32.0",
