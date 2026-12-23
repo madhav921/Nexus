@@ -18,7 +18,7 @@ from nexus.domain.investigation import (
     TelemetryEvidence,
 )
 from nexus.domain.telemetry import Severity
-from nexus.intelligence.call_analysis import EXTERNAL, LATENCY_KINDS, STALL_MS, CallFinding
+from nexus.intelligence.call_analysis import EXTERNAL, CallFinding, is_latency, rank_findings
 from nexus.orchestration.state import InvestigationRuntime, InvestigationState, ev_dump
 from nexus.tools.diagnostics import (
     DeploymentHistoryOut,
@@ -205,34 +205,32 @@ async def traces_agent(state: InvestigationState, rt: InvestigationRuntime) -> l
             e.tags = ["trace:slow_propagated"]
     # Call-path analysis separates a service's own time from time lost on its calls. Where the calls explain the
     # slowdown, long spans are a consequence and must not count as evidence of a slow service.
-    own = {f.service: f.impact for f in out.call_findings if f.kind == "self_slow"}
+    ranked = rank_findings(out.call_findings)
+    own = {f.service: f.impact for f, rank in ranked if f.kind == "self_slow" and rank != "minor"}
     lost: dict[str, float] = {}
-    for f in out.call_findings:
-        if f.kind == "link_slow" or (f.kind == "unanswered" and float(f.detail["p50_ms"] or 0) >= STALL_MS):
+    for f, _ in ranked:
+        if is_latency(f) and f.kind != "self_slow":
             lost[f.service] = max(lost.get(f.service, 0.0), f.impact)
-    if own or lost:
+    if any(is_latency(f) for f, _ in ranked):
         for e in evidence:
             svc = e.service or ""
             if "trace:slow" in e.tags and (svc not in own or lost.get(svc, 0.0) > own[svc]):
                 e.tags = ["trace:slow_propagated"]
-    return evidence + _call_evidence(out.call_findings)
+    return evidence + _call_evidence(ranked)
 
 
-def _call_evidence(findings: list[CallFinding]) -> list[TelemetryEvidence]:
-    """Evidence from call-path analysis. The largest latency and the largest error finding are tagged dominant."""
+def _call_evidence(ranked: list[tuple[CallFinding, str]]) -> list[TelemetryEvidence]:
+    """Evidence from call-path analysis. Minor findings stay visible but carry no weight in the hypothesis rules."""
     evidence = []
-    seen_latency = seen_error = False
-    for f in findings:
-        latency = f.kind in LATENCY_KINDS
-        tag = f"trace:{f.kind}"
+    for f, rank in ranked:
         d = f.detail
-        if f.kind == "unanswered" and float(d.get("p50_ms") or 0) >= STALL_MS:
-            tag = "trace:unanswered_stall"  # waited for a timeout, as opposed to an immediate refusal
-            latency = True
-        tags = [tag]
-        if not (seen_latency if latency else seen_error):
-            tags.append(f"{tag}:dominant")
-        seen_latency, seen_error = seen_latency or latency, seen_error or not latency
+        # Hanging until a timeout and being refused at once are different failure modes.
+        tag = "trace:unanswered_stall" if f.kind == "unanswered" and is_latency(f) else f"trace:{f.kind}"
+        tags = (
+            [f"{tag}:minor"]
+            if rank == "minor"
+            else [tag] + ([f"{tag}:dominant"] if rank == "dominant" else [])
+        )
         if f.kind == "link_slow":
             what = (
                 f"time lost between {f.service} and {f.dependency}: median {d['baseline_p50_ms']} -> {d['p50_ms']} ms,"

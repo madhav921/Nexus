@@ -63,6 +63,7 @@ class _Window:
     link: dict[tuple[str, str], _Sample] = field(default_factory=lambda: defaultdict(_Sample))
     self_time: dict[tuple[str, str], _Sample] = field(default_factory=lambda: defaultdict(_Sample))
     delegating: Counter[tuple[str, str]] = field(default_factory=Counter)  # runs that reached another service
+    forwarded: Counter[str] = field(default_factory=Counter)  # server spans whose child is another service
     alone: dict[tuple[str, str], list[int]] = field(default_factory=lambda: defaultdict(list))
     contexts: dict[tuple[str, str], Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     parents: Counter[tuple[str, str]] = field(default_factory=Counter)
@@ -123,7 +124,9 @@ def _scan(spans: list[Span]) -> _Window:
                 w.contexts[context][_UNKNOWN] += 1
             continue
         self_ms = max(s.duration_ms - _covered_ms(kids), 0.0)
-        if _is_database_layer(s, kids):
+        if kind == "server" and remote is not None:
+            w.forwarded[s.service] += 1
+        if _is_database_layer(s, kids, parent):
             sample = w.link[(s.service, EXTERNAL)]
         elif remote is not None and kind == "server":
             # A proxy without client spans: its overhead cannot be told apart from the path to the callee.
@@ -145,15 +148,17 @@ _SQL_VERBS = {"SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "COMMIT", "BEGI
 _UNKNOWN = "?"
 
 
-def _is_database_layer(s: Span, kids: list[Span]) -> bool:
-    """Statement, commit or repository spans that wrap a database call: their own time is spent on the database."""
+def _is_database_layer(s: Span, kids: list[Span], parent: Span | None) -> bool:
+    """Statement, commit and repository spans: wrappers whose own time is spent talking to the database.
+
+    A request handler (direct child of the server span) that issues SQL itself is not a wrapper.
+    """
     if _kind(s) != "internal":
         return False
-    return (
-        s.name.split(" ", 1)[0] in _SQL_VERBS
-        or s.name.lower().endswith(".commit")
-        or any(k.service == s.service and k.name.split(" ", 1)[0] in _SQL_VERBS for k in kids)
-    )
+    if s.name.split(" ", 1)[0] in _SQL_VERBS or s.name.lower().endswith(".commit"):
+        return True
+    handler = parent is None or _kind(parent) == "server"
+    return not handler and any(k.service == s.service and k.name.split(" ", 1)[0] in _SQL_VERBS for k in kids)
 
 
 def _covered_ms(kids: list[Span]) -> float:
@@ -246,6 +251,8 @@ def analyze_calls(incident: list[Span], baseline: list[Span]) -> list[CallFindin
     for (svc, op), sample in inc.self_time.items():
         if (svc, op) not in base.self_time and any(caller == svc for caller, _ in base.link):
             continue  # used to forward every request; without a callee span the wait is not its own time
+        if base.forwarded[svc] >= 0.5 * max(base.entries[svc], 1):
+            continue  # a gateway: requests it did not visibly forward were still waiting for a callee
         sample = _comparable(sample, (svc, op), base, inc)
         f = _slow("self_slow", svc, None, op, base.self_time.get((svc, op)), sample, inc.seconds)
         if f and (svc not in per_service or f.impact > per_service[svc].impact):
@@ -296,7 +303,7 @@ def analyze_calls(incident: list[Span], baseline: list[Span]) -> list[CallFindin
                 sample_traces=[s.trace_id for s in spans[:5]],
             )
         )
-    out.sort(key=lambda f: (f.kind in LATENCY_KINDS, f.impact), reverse=True)
+    out.sort(key=lambda f: -f.impact)
     return out
 
 
@@ -310,6 +317,24 @@ def _comparable(sample: _Sample, op: tuple[str, str], base: _Window, inc: _Windo
 
 
 LATENCY_KINDS = {"link_slow", "self_slow"}
+MINOR_SHARE = 0.1
+
+
+def is_latency(f: CallFinding) -> bool:
+    return f.kind in LATENCY_KINDS or (
+        f.kind == "unanswered" and float(f.detail.get("p50_ms") or 0) >= STALL_MS
+    )
+
+
+def rank_findings(findings: list[CallFinding]) -> list[tuple[CallFinding, str]]:
+    """Weigh each finding against the largest one of its group: dominant, notable, or minor (under 10% of it)."""
+    out = []
+    for group in (True, False):
+        members = sorted((f for f in findings if is_latency(f) is group), key=lambda f: -f.impact)
+        for i, f in enumerate(members):
+            minor = f.impact < MINOR_SHARE * members[0].impact
+            out.append((f, "dominant" if i == 0 else "minor" if minor else "notable"))
+    return out
 
 
 def _unanswered(base: _Window, inc: _Window) -> list[CallFinding]:
@@ -337,6 +362,7 @@ def _unanswered(base: _Window, inc: _Window) -> list[CallFinding]:
         if len(spans) < MIN_CALLS or len(spans) <= 3 * base_failed[caller] * inc.seconds / base.seconds:
             continue
         durations = [s.duration_ms for s in spans]
+        stalled = float(np.median(durations)) >= STALL_MS
         out.append(
             CallFinding(
                 kind="unanswered",
@@ -349,7 +375,8 @@ def _unanswered(base: _Window, inc: _Window) -> list[CallFinding]:
                 else 0,
                 affected=len(spans),
                 share=round(len(spans) / calls, 3),
-                impact=round(len(spans) / inc.seconds, 4),
+                # Calls that hang cost waiting time and are compared with latency findings; refusals are errors.
+                impact=round((sum(durations) / 1000 if stalled else len(spans)) / inc.seconds, 4),
                 detail={"p50_ms": round(float(np.median(durations)), 2)},
                 sample_traces=[s.trace_id for s in spans[:5]],
             )

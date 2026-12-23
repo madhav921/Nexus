@@ -326,7 +326,7 @@ def _latency_kind(d: dict[str, Any]) -> str:
     """Shape of the added delay: everything stalls, everything shifts, or only a retransmission tail."""
     if d["slow_p50_ms"] >= STALL_MS:
         return "network_partition"
-    if d["share"] >= 0.6 or d["p50_ms"] > 3 * d["baseline_p99_ms"]:
+    if d["p50_ms"] >= 0.2 * d["slow_p50_ms"]:  # the typical call is delayed, not only a tail
         constant = d["slow_p90_ms"] < 1.03 * d["slow_p10_ms"]
         # Proxies add a fixed delay per request; packet delays accumulate over round trips and vary.
         return "http_slow" if constant and not d.get("external_dependency") else "network_delay"
@@ -402,8 +402,12 @@ def to_contract(answer: Answer) -> dict[str, Any]:
         }
         for a, b in answer.edges
     ]
+    others = [to_contract(Answer(s, answer.fault_kind))["root_causes"][0] for s in answer.also]
     return {
-        "root_causes": [{"service": answer.service, "fault_kind": answer.fault_kind, "evidence": [evidence]}],
+        "root_causes": [
+            {"service": answer.service, "fault_kind": answer.fault_kind, "evidence": [evidence]},
+            *others,
+        ],
         "propagation": propagation,
     }
 
@@ -529,6 +533,14 @@ async def run_nexus(case: CaseTelemetry, call_path_analysis: bool) -> tuple[Answ
             impact_edges(top["component"], dependency, observed_graph(case), degraded),
             findings[0]["data"]["finding"] if findings else None,
             cited[0]["summary"] if cited else top["description"],
+            also=[
+                h["component"]
+                for h in hyps
+                if top["category"] == h["category"] == "service_crash"
+                and h["component"] != top["component"]
+                and h["confidence"] == "high"
+                and h["support_score"] >= 0.8 * top["support_score"]
+            ],
         ),
         trail,
     )
@@ -646,7 +658,7 @@ def run_case(args: tuple[str, str, str, tuple[str, ...]]) -> list[dict[str, Any]
                 "case": name,
                 "system": system,
                 "approach": approach,
-                "answer": [answer.service, answer.fault_kind] if answer.service else None,
+                "answer": [answer.service, answer.fault_kind, *answer.also] if answer.service else None,
                 "edges": answer.edges,
                 "seconds": round(seconds, 2),
                 "load_seconds": round(load_s, 2),
