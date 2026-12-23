@@ -1,0 +1,692 @@
+{
+ "scenario": "database_connection_exhaustion",
+ "tool_calls": 11,
+ "report": {
+  "incident_id": "inc-sample",
+  "title": "Elevated error rate / latency on customer-facing services",
+  "category": "db_connection_exhaustion",
+  "domain": "reliability",
+  "severity": "sev1",
+  "onset": "2026-12-01T09:32:00Z",
+  "affected_services": [
+   "checkout",
+   "frontend",
+   "frontend-proxy",
+   "product-catalog",
+   "recommendation"
+  ],
+  "symptom_services": [
+   "checkout",
+   "frontend",
+   "frontend-proxy",
+   "recommendation"
+  ],
+  "summary": "Most likely initiating cause: Database connection pool of product-catalog is exhausted; requests fail or block waiting for a connection. Evidence strength: high (8 supporting, 0 contradicting). Downstream symptoms: checkout, frontend, frontend-proxy, recommendation. Alternatives: dependency_timeout @ product-catalog; db_connection_exhaustion @ postgres.",
+  "top_hypothesis": {
+   "hypothesis_id": "hyp_db_connection_exhaustion_product-catalog",
+   "category": "db_connection_exhaustion",
+   "component": "product-catalog",
+   "description": "Database connection pool of product-catalog is exhausted; requests fail or block waiting for a connection.",
+   "supporting_evidence": [
+    "ev_27c7405616389b46",
+    "ev_50515c81ea31aaa8",
+    "ev_c4dee962d856dc59",
+    "ev_f6e34eff318da45b",
+    "ev_54f12aa8fa43c78e",
+    "ev_59b932f324ad94db",
+    "ev_54aab734ed366855",
+    "ev_ec1845a92a97eeb8"
+   ],
+   "contradicting_evidence": [],
+   "confidence": "high",
+   "support_score": 12.5,
+   "status": "supported",
+   "missing_evidence": [],
+   "next_action": "Check active DB sessions/slow queries; consider raising the pool size or fixing leaked connections.",
+   "kind": "derived_correlation",
+   "origin": "rules",
+   "symptoms": [
+    "checkout",
+    "frontend",
+    "frontend-proxy",
+    "recommendation"
+   ]
+  },
+  "hypotheses": [
+   {
+    "hypothesis_id": "hyp_db_connection_exhaustion_product-catalog",
+    "category": "db_connection_exhaustion",
+    "component": "product-catalog",
+    "description": "Database connection pool of product-catalog is exhausted; requests fail or block waiting for a connection.",
+    "supporting_evidence": [
+     "ev_27c7405616389b46",
+     "ev_50515c81ea31aaa8",
+     "ev_c4dee962d856dc59",
+     "ev_f6e34eff318da45b",
+     "ev_54f12aa8fa43c78e",
+     "ev_59b932f324ad94db",
+     "ev_54aab734ed366855",
+     "ev_ec1845a92a97eeb8"
+    ],
+    "contradicting_evidence": [],
+    "confidence": "high",
+    "support_score": 12.5,
+    "status": "supported",
+    "missing_evidence": [],
+    "next_action": "Check active DB sessions/slow queries; consider raising the pool size or fixing leaked connections.",
+    "kind": "derived_correlation",
+    "origin": "rules",
+    "symptoms": [
+     "checkout",
+     "frontend",
+     "frontend-proxy",
+     "recommendation"
+    ]
+   },
+   {
+    "hypothesis_id": "hyp_dependency_timeout_product-catalog",
+    "category": "dependency_timeout",
+    "component": "product-catalog",
+    "description": "product-catalog became slow; callers hit deadlines/timeouts.",
+    "supporting_evidence": [
+     "ev_e107b2e9ffd7ca48",
+     "ev_46dfc9979e786f28",
+     "ev_80cfd8bdcdb73451",
+     "ev_8c23d41262e56149",
+     "ev_54aab734ed366855",
+     "ev_59b932f324ad94db"
+    ],
+    "contradicting_evidence": [],
+    "confidence": "high",
+    "support_score": 9.5,
+    "status": "supported",
+    "missing_evidence": [],
+    "next_action": "Profile product-catalog (slow downstream, lock contention, resource limits); scale out or restart if degraded.",
+    "kind": "derived_correlation",
+    "origin": "rules",
+    "symptoms": [
+     "checkout",
+     "frontend",
+     "frontend-proxy",
+     "recommendation"
+    ]
+   },
+   {
+    "hypothesis_id": "hyp_db_connection_exhaustion_postgres",
+    "category": "db_connection_exhaustion",
+    "component": "postgres",
+    "description": "Database connection pool of postgres is exhausted; requests fail or block waiting for a connection.",
+    "supporting_evidence": [
+     "ev_973b09b13717d2af",
+     "ev_ec1845a92a97eeb8"
+    ],
+    "contradicting_evidence": [],
+    "confidence": "low",
+    "support_score": 4.5,
+    "status": "needs_evidence",
+    "missing_evidence": [
+     "DB pool utilisation anomaly"
+    ],
+    "next_action": "Check active DB sessions/slow queries; consider raising the pool size or fixing leaked connections.",
+    "kind": "derived_correlation",
+    "origin": "rules",
+    "symptoms": [
+     "checkout",
+     "frontend",
+     "frontend-proxy",
+     "product-catalog",
+     "recommendation"
+    ]
+   }
+  ],
+  "timeline": [
+   {
+    "timestamp": "2026-12-01T09:24:06.693085Z",
+    "label": "deployment at 2026-12-01T09:24:06.693085+00:00 on ad: Deploy ad v3.1.9 (copy changes) (3.0.9 → 3.1.0)",
+    "kind": "derived_correlation",
+    "signal": "change",
+    "service": "ad",
+    "evidence_id": "ev_8975e3502b1738d1"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "error_rate on checkout: baseline 0.0129 → incident mean 0.2223 (max 0.4155, robust z=321.58, threshold breached)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "checkout",
+    "evidence_id": "ev_a05813800df11023"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "latency_p99_ms on checkout: baseline 222.7741 → incident mean 519.8942 (max 742.135, robust z=23.72)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "checkout",
+    "evidence_id": "ev_6ffe30c994d93328"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "error_rate on frontend: baseline 0.024 → incident mean 0.4119 (max 0.7817, robust z=230.41, threshold breached)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "frontend",
+    "evidence_id": "ev_554656d623813f73"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "latency_p99_ms on frontend: baseline 320.4426 → incident mean 1015.8915 (max 1543.7361, robust z=43.29)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "frontend",
+    "evidence_id": "ev_12d6f5f22f41ad9e"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "error_rate on frontend-proxy: baseline 0.0214 → incident mean 0.3227 (max 0.6186, robust z=209.5, threshold breached)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "frontend-proxy",
+    "evidence_id": "ev_eddcd658c1ee63df"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "latency_p99_ms on frontend-proxy: baseline 231.0072 → incident mean 719.4084 (max 1093.1749, robust z=47.13)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "frontend-proxy",
+    "evidence_id": "ev_0c8eef6b95ed0d73"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "error_rate on product-catalog: baseline 0.002 → incident mean 0.2635 (max 0.5085, robust z=2010.08, threshold breached)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "product-catalog",
+    "evidence_id": "ev_54475db3393645e4"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "latency_p99_ms on product-catalog: baseline 30.8309 → incident mean 439.7623 (max 736.0915, robust z=222.75)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "product-catalog",
+    "evidence_id": "ev_54aab734ed366855"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "db_pool_utilization on product-catalog: baseline 0.3209 → incident mean 0.7654 (max 1.0, robust z=12.76, threshold breached)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "product-catalog",
+    "evidence_id": "ev_c4dee962d856dc59"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "db_connection_wait_ms on product-catalog: baseline 2.0555 → incident mean 3089.7961 (max 5682.5059, robust z=20116.81)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "product-catalog",
+    "evidence_id": "ev_f6e34eff318da45b"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "db_connections_active on product-catalog: baseline 16.0526 → incident mean 38.25 (max 50.0, robust z=11.13)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "product-catalog",
+    "evidence_id": "ev_54f12aa8fa43c78e"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "error_rate on recommendation: baseline 0.0036 → incident mean 0.2138 (max 0.4097, robust z=1043.6, threshold breached)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "recommendation",
+    "evidence_id": "ev_929b565beaf675e0"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:00Z",
+    "label": "latency_p99_ms on recommendation: baseline 54.748 → incident mean 345.2698 (max 550.6506, robust z=99.16)",
+    "kind": "observed_fact",
+    "signal": "metric",
+    "service": "recommendation",
+    "evidence_id": "ev_014ebd99a4748285"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:28.522434Z",
+    "label": "86× 'request failed: timeout acquiring connection from pool: QueuePool limit of size <NUM> overflow <NUM> reached' in product-catalog (new pattern)",
+    "kind": "observed_fact",
+    "signal": "log",
+    "service": "product-catalog",
+    "evidence_id": "ev_27c7405616389b46"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:28.664432Z",
+    "label": "34× 'request failed: rpc error: code = Unavailable desc = product-catalog: timeout acquiring connection from pool: QueuePool limit of size <NUM> overflow <NUM> reach' in checkout (new pattern)",
+    "kind": "observed_fact",
+    "signal": "log",
+    "service": "checkout",
+    "evidence_id": "ev_46dfc9979e786f28"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:28.664432Z",
+    "label": "27× 'request failed: rpc error: code = Unavailable desc = product-catalog: timeout acquiring connection from pool: QueuePool limit of size <NUM> overflow <NUM> reach' in frontend (new pattern)",
+    "kind": "observed_fact",
+    "signal": "log",
+    "service": "frontend",
+    "evidence_id": "ev_80cfd8bdcdb73451"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:28.664432Z",
+    "label": "25× 'request failed: rpc error: code = Unavailable desc = product-catalog: timeout acquiring connection from pool: QueuePool limit of size <NUM> overflow <NUM> reach' in recommendation (new pattern)",
+    "kind": "observed_fact",
+    "signal": "log",
+    "service": "recommendation",
+    "evidence_id": "ev_8c23d41262e56149"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:28.701082Z",
+    "label": "27× 'request failed: rpc error: code = Unavailable desc = <*> rpc error: code = Unavailable desc = product-catalog: timeout acquiring connection from pool: QueuePool' in frontend-proxy (new pattern)",
+    "kind": "observed_fact",
+    "signal": "log",
+    "service": "frontend-proxy",
+    "evidence_id": "ev_c7fdd9f3b1a0b4fc"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:28.701082Z",
+    "label": "25× 'request failed: rpc error: code = Unavailable desc = <*> rpc error: code = Unavailable desc = product-catalog: timeout acquiring connection from pool: QueuePool' in frontend (new pattern)",
+    "kind": "observed_fact",
+    "signal": "log",
+    "service": "frontend",
+    "evidence_id": "ev_60f2af366ad94b4d"
+   },
+   {
+    "timestamp": "2026-12-01T09:32:34.321279Z",
+    "label": "78× 'sqlalchemy.exc.TimeoutError: QueuePool limit of size <NUM> overflow <NUM> reached, connection timed out, timeout <NUM> (active=<NUM>/<NUM>)' in product-catalog (new pattern)",
+    "kind": "observed_fact",
+    "signal": "log",
+    "service": "product-catalog",
+    "evidence_id": "ev_50515c81ea31aaa8"
+   },
+   {
+    "timestamp": "2026-12-01T09:33:37.700804Z",
+    "label": "25× 'request failed: rpc error: code = Unavailable desc = frontend: rpc error: code = Unavailable desc = <*> rpc error: code = Unavailable desc = product-catalog: ti' in frontend-proxy (new pattern)",
+    "kind": "observed_fact",
+    "signal": "log",
+    "service": "frontend-proxy",
+    "evidence_id": "ev_d7f7ae5d00f2a3c7"
+   },
+   {
+    "timestamp": "2026-12-01T09:36:40.942761Z",
+    "label": "9× 'FATAL: remaining connection slots are reserved for non-replication superuser connections' in postgres (new pattern)",
+    "kind": "observed_fact",
+    "signal": "log",
+    "service": "postgres",
+    "evidence_id": "ev_973b09b13717d2af"
+   }
+  ],
+  "preceding_changes": [
+   "deployment at 2026-12-01T09:24:06.693085+00:00 on ad: Deploy ad v3.1.9 (copy changes) (3.0.9 → 3.1.0)"
+  ],
+  "similar_incidents": [
+   {
+    "incident_ref": "INC-2041",
+    "title": "Checkout 5xx after order-service pool hit max connections",
+    "root_cause_category": "db_connection_exhaustion",
+    "resolution": "Raised pool from 20 to 60 and added statement timeout.",
+    "score": 0.03279,
+    "source": "historical_incidents/INC-2041 (semantic=0.243, keyword=46.759)"
+   },
+   {
+    "incident_ref": "INC-2150",
+    "title": "Payments gateway crash loop",
+    "root_cause_category": "service_crash",
+    "resolution": "Restarted with hotfix guarding nil response.",
+    "score": 0.032,
+    "source": "historical_incidents/INC-2150 (semantic=0.1964, keyword=23.241)"
+   },
+   {
+    "incident_ref": "INC-2291",
+    "title": "Frontend CPU pegged",
+    "root_cause_category": "cpu_saturation",
+    "resolution": "Scaled out, patched regex.",
+    "score": 0.03128,
+    "source": "historical_incidents/INC-2291 (semantic=0.1151, keyword=26.929)"
+   },
+   {
+    "incident_ref": "INC-2234",
+    "title": "Session service heap growth",
+    "root_cause_category": "memory_leak",
+    "resolution": "Fix deployed; heap flat.",
+    "score": 0.03102,
+    "source": "historical_incidents/INC-2234 (semantic=0.1617, keyword=20.725)"
+   },
+   {
+    "incident_ref": "INC-2210",
+    "title": "Recommendation OOM kills",
+    "root_cause_category": "memory_leak",
+    "resolution": "Restarted pods, rolled back cache feature, added max size.",
+    "score": 0.03101,
+    "source": "historical_incidents/INC-2210 (semantic=0.1485, keyword=21.722)"
+   }
+  ],
+  "remediation": {
+   "hypothesis_id": "hyp_db_connection_exhaustion_product-catalog",
+   "actions": [
+    {
+     "action_id": "act_7ba5501c60bd",
+     "action_type": "increase_db_pool",
+     "target": "product-catalog",
+     "description": "increase db pool on product-catalog",
+     "risk": "medium",
+     "preconditions": [
+      "database max_connections has headroom for the larger pool"
+     ],
+     "expected_result": "pool utilisation < 80% and dependants' error rate back to baseline",
+     "parameters": {
+      "pool_size_multiplier": 2.0,
+      "max_pool_size": 200
+     },
+     "approval_status": "pending",
+     "execution_status": "not_started",
+     "execution_output": null,
+     "hypothesis_id": "hyp_db_connection_exhaustion_product-catalog",
+     "runbook_refs": [
+      "seed/runbooks/db-connection-pool-exhaustion.md#fbd77f6f4057eadd7d1cb0c67c768bac-0",
+      "seed/runbooks/service-crash-loop.md#c0b5286a8da4c14540b4c12c0e6c40b8-0",
+      "seed/runbooks/cache-outage.md#7cbcf5772daaf43f4050d29cd4a4e85a-0"
+     ]
+    },
+    {
+     "action_id": "act_74ab182d25e3",
+     "action_type": "restart_service",
+     "target": "product-catalog",
+     "description": "restart service on product-catalog",
+     "risk": "medium",
+     "preconditions": [
+      "service has >1 replica or a maintenance window is acceptable"
+     ],
+     "expected_result": "leaked connections released; errors stop",
+     "parameters": {},
+     "approval_status": "pending",
+     "execution_status": "not_started",
+     "execution_output": null,
+     "hypothesis_id": "hyp_db_connection_exhaustion_product-catalog",
+     "runbook_refs": [
+      "seed/runbooks/db-connection-pool-exhaustion.md#fbd77f6f4057eadd7d1cb0c67c768bac-0",
+      "seed/runbooks/service-crash-loop.md#c0b5286a8da4c14540b4c12c0e6c40b8-0",
+      "seed/runbooks/cache-outage.md#7cbcf5772daaf43f4050d29cd4a4e85a-0"
+     ]
+    }
+   ],
+   "notes": [
+    "All actions require explicit human approval before execution."
+   ]
+  },
+  "verification": null,
+  "unknowns": [],
+  "caveats": [
+   "Hypothesis ranking uses deterministic evidence weights; scores are heuristic, not calibrated probabilities.",
+   "Temporal and topological correlation are not proof of causation; only verified remediation confirms a cause."
+  ],
+  "mode": "deterministic",
+  "generated_at": "2026-12-23T12:07:52.190722Z"
+ },
+ "evidence": [
+  {
+   "evidence_id": "ev_27c7405616389b46",
+   "signal": "log",
+   "kind": "observed_fact",
+   "agent": "logs",
+   "summary": "86× 'request failed: timeout acquiring connection from pool: QueuePool limit of size <NUM> overflow <NUM> reached' in product-catalog (new pattern)",
+   "service": "product-catalog",
+   "timestamp": "2026-12-01T09:32:28.522434Z",
+   "tags": [
+    "log:sig:db_pool",
+    "log:sig:timeout",
+    "log:novel",
+    "log:error_spike"
+   ],
+   "score": 5.0,
+   "references": [
+    "evt_d0d13cb1de4478107d8fc2be",
+    "evt_3f2898f9835bcd70dd7a0dd6",
+    "evt_2b7db3a4dde7171c90aa5e87"
+   ],
+   "data": {}
+  },
+  {
+   "evidence_id": "ev_46dfc9979e786f28",
+   "signal": "log",
+   "kind": "observed_fact",
+   "agent": "logs",
+   "summary": "34× 'request failed: rpc error: code = Unavailable desc = product-catalog: timeout acquiring connection from pool: QueuePool limit of size <NUM> overflow <NUM> reach' in checkout (new pattern)",
+   "service": "checkout",
+   "timestamp": "2026-12-01T09:32:28.664432Z",
+   "tags": [
+    "log:sig:conn_refused",
+    "log:sig:db_pool",
+    "log:sig:timeout",
+    "log:novel",
+    "log:error_spike"
+   ],
+   "score": 5.0,
+   "references": [
+    "evt_c29dd19d951d5311e90b7b09",
+    "evt_bac1af9a7f74ca7fa16a0167",
+    "evt_2b469a713a28a9af46a1123b"
+   ],
+   "data": {}
+  },
+  {
+   "evidence_id": "ev_80cfd8bdcdb73451",
+   "signal": "log",
+   "kind": "observed_fact",
+   "agent": "logs",
+   "summary": "27× 'request failed: rpc error: code = Unavailable desc = product-catalog: timeout acquiring connection from pool: QueuePool limit of size <NUM> overflow <NUM> reach' in frontend (new pattern)",
+   "service": "frontend",
+   "timestamp": "2026-12-01T09:32:28.664432Z",
+   "tags": [
+    "log:sig:conn_refused",
+    "log:sig:db_pool",
+    "log:sig:timeout",
+    "log:novel",
+    "log:error_spike"
+   ],
+   "score": 5.0,
+   "references": [
+    "evt_c29dd19d951d5311e90b7b09",
+    "evt_bac1af9a7f74ca7fa16a0167",
+    "evt_2b469a713a28a9af46a1123b"
+   ],
+   "data": {}
+  },
+  {
+   "evidence_id": "ev_8c23d41262e56149",
+   "signal": "log",
+   "kind": "observed_fact",
+   "agent": "logs",
+   "summary": "25× 'request failed: rpc error: code = Unavailable desc = product-catalog: timeout acquiring connection from pool: QueuePool limit of size <NUM> overflow <NUM> reach' in recommendation (new pattern)",
+   "service": "recommendation",
+   "timestamp": "2026-12-01T09:32:28.664432Z",
+   "tags": [
+    "log:sig:conn_refused",
+    "log:sig:db_pool",
+    "log:sig:timeout",
+    "log:novel",
+    "log:error_spike"
+   ],
+   "score": 5.0,
+   "references": [
+    "evt_c29dd19d951d5311e90b7b09",
+    "evt_bac1af9a7f74ca7fa16a0167",
+    "evt_2b469a713a28a9af46a1123b"
+   ],
+   "data": {}
+  },
+  {
+   "evidence_id": "ev_50515c81ea31aaa8",
+   "signal": "log",
+   "kind": "observed_fact",
+   "agent": "logs",
+   "summary": "78× 'sqlalchemy.exc.TimeoutError: QueuePool limit of size <NUM> overflow <NUM> reached, connection timed out, timeout <NUM> (active=<NUM>/<NUM>)' in product-catalog (new pattern)",
+   "service": "product-catalog",
+   "timestamp": "2026-12-01T09:32:34.321279Z",
+   "tags": [
+    "log:sig:db_pool",
+    "log:sig:timeout",
+    "log:novel",
+    "log:error_spike"
+   ],
+   "score": 5.0,
+   "references": [
+    "evt_08794960ae9dc79f52292d3e",
+    "evt_6f5ea14d2059a5180852d0f5",
+    "evt_2746d03365e19f16f8cca621"
+   ],
+   "data": {}
+  },
+  {
+   "evidence_id": "ev_973b09b13717d2af",
+   "signal": "log",
+   "kind": "observed_fact",
+   "agent": "logs",
+   "summary": "9× 'FATAL: remaining connection slots are reserved for non-replication superuser connections' in postgres (new pattern)",
+   "service": "postgres",
+   "timestamp": "2026-12-01T09:36:40.942761Z",
+   "tags": [
+    "log:sig:db_pool",
+    "log:novel"
+   ],
+   "score": 3.6,
+   "references": [
+    "evt_8e60d91281e75ac715385e64",
+    "evt_93fa99b269eee68b1a7b32db",
+    "evt_973e6fd84175b99821b94e79"
+   ],
+   "data": {}
+  },
+  {
+   "evidence_id": "ev_54aab734ed366855",
+   "signal": "metric",
+   "kind": "observed_fact",
+   "agent": "metrics",
+   "summary": "latency_p99_ms on product-catalog: baseline 30.8309 → incident mean 439.7623 (max 736.0915, robust z=222.75)",
+   "service": "product-catalog",
+   "timestamp": "2026-12-01T09:32:00Z",
+   "tags": [
+    "metric:latency_p99_ms:anomalous"
+   ],
+   "score": 5.0,
+   "references": [
+    "metric:latency_p99_ms{service=product-catalog}[2026-12-01T09:25:00+00:00,2026-12-01T09:45:00+00:00]"
+   ],
+   "data": {}
+  },
+  {
+   "evidence_id": "ev_c4dee962d856dc59",
+   "signal": "metric",
+   "kind": "observed_fact",
+   "agent": "metrics",
+   "summary": "db_pool_utilization on product-catalog: baseline 0.3209 → incident mean 0.7654 (max 1.0, robust z=12.76, threshold breached)",
+   "service": "product-catalog",
+   "timestamp": "2026-12-01T09:32:00Z",
+   "tags": [
+    "metric:db_pool_utilization:anomalous",
+    "metric:db_pool_utilization:threshold"
+   ],
+   "score": 2.276,
+   "references": [
+    "metric:db_pool_utilization{service=product-catalog}[2026-12-01T09:25:00+00:00,2026-12-01T09:45:00+00:00]"
+   ],
+   "data": {}
+  },
+  {
+   "evidence_id": "ev_f6e34eff318da45b",
+   "signal": "metric",
+   "kind": "observed_fact",
+   "agent": "metrics",
+   "summary": "db_connection_wait_ms on product-catalog: baseline 2.0555 → incident mean 3089.7961 (max 5682.5059, robust z=20116.81)",
+   "service": "product-catalog",
+   "timestamp": "2026-12-01T09:32:00Z",
+   "tags": [
+    "metric:db_connection_wait_ms:anomalous"
+   ],
+   "score": 5.0,
+   "references": [
+    "metric:db_connection_wait_ms{service=product-catalog}[2026-12-01T09:25:00+00:00,2026-12-01T09:45:00+00:00]"
+   ],
+   "data": {}
+  },
+  {
+   "evidence_id": "ev_54f12aa8fa43c78e",
+   "signal": "metric",
+   "kind": "observed_fact",
+   "agent": "metrics",
+   "summary": "db_connections_active on product-catalog: baseline 16.0526 → incident mean 38.25 (max 50.0, robust z=11.13)",
+   "service": "product-catalog",
+   "timestamp": "2026-12-01T09:32:00Z",
+   "tags": [
+    "metric:db_connections_active:anomalous"
+   ],
+   "score": 1.113,
+   "references": [
+    "metric:db_connections_active{service=product-catalog}[2026-12-01T09:25:00+00:00,2026-12-01T09:45:00+00:00]"
+   ],
+   "data": {}
+  },
+  {
+   "evidence_id": "ev_59b932f324ad94db",
+   "signal": "trace",
+   "kind": "derived_correlation",
+   "agent": "traces",
+   "summary": "60/61 failed traces originate in product-catalog ('timeout acquiring connection from pool: QueuePool limit of size 50 overflow 0 reached'); propagation product-catalog → frontend → frontend-proxy",
+   "service": "product-catalog",
+   "timestamp": null,
+   "tags": [
+    "trace:origin"
+   ],
+   "score": 4.92,
+   "references": [
+    "trace:c5ad650bc4f3797995b2b7e7f7d91123",
+    "trace:6783c3020cbd7330399181430cbe6bc2",
+    "trace:d8946f1164e4161e01a767e662939283"
+   ],
+   "data": {}
+  },
+  {
+   "evidence_id": "ev_e107b2e9ffd7ca48",
+   "signal": "trace",
+   "kind": "observed_fact",
+   "agent": "traces",
+   "summary": "product-catalog span p95 459.0ms vs baseline 23.3ms (19.69×)",
+   "service": "product-catalog",
+   "timestamp": null,
+   "tags": [
+    "trace:slow"
+   ],
+   "score": 1.969,
+   "references": [
+    "spans:service=product-catalog[2026-12-01T09:25:00+00:00,2026-12-01T09:45:00+00:00]"
+   ],
+   "data": {}
+  },
+  {
+   "evidence_id": "ev_ec1845a92a97eeb8",
+   "signal": "historical",
+   "kind": "derived_correlation",
+   "agent": "root_cause",
+   "summary": "Similar past incident INC-2041: Checkout 5xx after order-service pool hit max connections (root cause: db_connection_exhaustion)",
+   "service": null,
+   "timestamp": null,
+   "tags": [
+    "hist:db_connection_exhaustion"
+   ],
+   "score": 0.03279,
+   "references": [
+    "historical_incident:INC-2041"
+   ],
+   "data": {}
+  }
+ ]
+}

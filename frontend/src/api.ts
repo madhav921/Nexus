@@ -41,8 +41,11 @@ async function doRefresh(): Promise<boolean> {
     body: JSON.stringify({ refresh_token: rt }),
   });
   if (!r.ok) {
-    sessionStorage.removeItem(REFRESH_KEY);
-    accessToken = null;
+    // Only a rejected token ends the session; an unavailable database (503) must not sign the user out.
+    if (r.status < 500) {
+      sessionStorage.removeItem(REFRESH_KEY);
+      accessToken = null;
+    }
     return false;
   }
   storeTokens(await r.json());

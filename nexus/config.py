@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     redis_url: str | None = None
     db_pool_size: int = 10
     db_max_overflow: int = 20
+    # Bound every wait on an unreachable database: one connection attempt, and how long a request (or
+    # process start) waits for the services before answering 503 / serving the static UI.
+    db_connect_timeout_seconds: float = 5.0
+    startup_wait_seconds: float = 6.0
     checkpoint_url: str | None = None  # defaults to a sqlite file / database_url (postgres)
     # "transaction" for PgBouncer/Supavisor transaction pooling (serverless): no client-side pool, no
     # server-side prepared statements, no session-level locks. "auto" detects Supabase's port 6543.

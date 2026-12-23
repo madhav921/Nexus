@@ -70,6 +70,7 @@ async def _acquire_advisory_lock(conn: Any, key: int, timeout_s: float = 60.0) -
 
 async def _checkpoint_schema_current(saver: Any) -> bool:
     """True when every LangGraph checkpoint migration is already applied (skip setup on warm paths)."""
+    from psycopg.errors import UndefinedTable
     from psycopg_pool import AsyncConnectionPool
 
     sql = "select max(v) as v from checkpoint_migrations"
@@ -79,7 +80,7 @@ async def _checkpoint_schema_current(saver: Any) -> bool:
                 row = await (await conn.execute(sql)).fetchone()
         else:
             row = await (await saver.conn.execute(sql)).fetchone()
-    except Exception:  # table missing on a fresh database
+    except UndefinedTable:  # fresh database; an unreachable one must raise, not trigger setup() retries
         return False
     latest = row["v"] if isinstance(row, dict) else (row[0] if row else None)
     return latest is not None and int(latest) >= len(saver.MIGRATIONS) - 1
@@ -99,6 +100,7 @@ async def _postgres_checkpointer(url: str, settings: Settings, stack: AsyncExitS
             min_size=1,
             max_size=4,
             open=False,
+            timeout=settings.db_connect_timeout_seconds,
             check=AsyncConnectionPool.check_connection,
             kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row},
         )
@@ -199,7 +201,12 @@ async def build_container(settings: Settings, create_tables: bool | None = None)
     executor: ActionExecutor = DisabledExecutor()
     if settings.remediation_executor == "docker":
         executor = DockerExecutor(settings.docker_allowed_containers)
-    checkpointer = await _checkpointer(settings, stack)
+    try:
+        checkpointer = await _checkpointer(settings, stack)
+    except BaseException:
+        await stack.aclose()
+        await db.dispose()
+        raise
     engine = InvestigationEngine(
         settings,
         gateway,

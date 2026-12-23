@@ -81,7 +81,7 @@ export default function IncidentDetail() {
   );
 }
 
-function Overview({ r }: { r: Report }) {
+export function Overview({ r }: { r: Report }) {
   return (
     <>
       <Card title="Summary"><p>{r.summary}</p>
@@ -97,7 +97,7 @@ function Overview({ r }: { r: Report }) {
   );
 }
 
-function HypothesisCard({ h, rank, ev }: { h: Hypothesis; rank: number; ev: Record<string, Evidence> }) {
+export function HypothesisCard({ h, rank, ev }: { h: Hypothesis; rank: number; ev: Record<string, Evidence> }) {
   const list = (ids: string[]) => <ul>{ids.map((id) => <li key={id}><code>{id}</code> {ev[id] ? <><span className="chip">{ev[id].signal}</span> {ev[id].summary}</> : <span className="muted">(not loaded)</span>}</li>)}</ul>;
   return (
     <Card title={`${rank}. ${h.category.replaceAll("_", " ")} @ ${h.component}`} actions={<><Badge value={h.status} /> <Badge value={h.confidence} /> <span className="muted">score {h.support_score} (heuristic, uncalibrated) · {KIND_LABEL[h.kind]}</span></>}>

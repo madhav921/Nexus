@@ -101,6 +101,13 @@ The database is Supabase PostgreSQL (pgvector) in the same region (Mumbai: Verce
      console error, or API response >= 400.
 
 Failure behaviour:
+- The home page is copied to `public/` at build time, so Vercel's CDN serves it without starting the function. It shows
+  a bundled sample investigation, labelled as synthetic (`scripts/build_sample_investigation.py`), and a notice when
+  `/ready` fails.
+- A Supabase free project pauses when idle. `demo-smoke.yml` reads `/ready` three times a week to prevent that, and
+  a manual run of the same workflow checks login and a fault-injection run.
+- No request waits longer than `NEXUS_STARTUP_WAIT_SECONDS` (6 s) for the database. Before this limit a paused project
+  hung every page: five checkpoint-setup attempts, each waiting 30 s for a connection.
 - Database unreachable at cold start: the function stays up (`/health`, UI), services are retried per request,
   `/ready` returns 503, and the cause is logged on one credential-redacted line (`service initialisation failed: …`).
 - Connection-level database errors on a request return **503 + Retry-After**; the UI retries a failed read once.

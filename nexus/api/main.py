@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
-import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,36 +17,16 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
 from nexus import __version__
-from nexus.api.deps import get_services
+from nexus.api.deps import ServiceStartupError, describe_startup_error, ensure_services, get_services
 from nexus.api.middleware import BodySizeLimit, CorrelationAndHeaders, RateLimiter
 from nexus.api.routers import auth, incidents, observe, operations
 from nexus.application.errors import AppError
-from nexus.application.services import Services, build_services
+from nexus.application.services import Services
 from nexus.config import Environment, Settings, get_settings
 from nexus.infrastructure.db.session import is_transient_db_error
 from nexus.observability.logging import configure_logging, correlation_id
 from nexus.observability.tracing import setup_tracing
 from nexus.workers.tasks import InlineRunner
-
-_CRED_RE = re.compile(r"(\w+://)[^/@\s]+@")
-
-
-def describe_startup_error(exc: BaseException) -> str:
-    """One-line, credential-free summary of an exception and its root cause."""
-    root: BaseException = exc
-    seen = {id(exc)}
-    while True:
-        nxt = root.__cause__ or (None if root.__suppress_context__ else root.__context__)
-        if nxt is None or id(nxt) in seen:
-            break
-        seen.add(id(nxt))
-        root = nxt
-    parts = [f"{type(exc).__name__}: {exc}"]
-    if root is not exc:
-        parts.append(f"caused by {type(root).__name__}: {root}")
-    text = _CRED_RE.sub(r"\1***@", " | ".join(parts)).replace("\n", " ")
-    return text[:400]
-
 
 log = logging.getLogger(__name__)
 
@@ -58,23 +38,20 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        svc = services or app.state.services
-        if svc is None:
+        if app.state.services is None:
+            # Stay up (static UI, /health) when this fails; every request retries and /ready reports it.
+            with contextlib.suppress(ServiceStartupError):
+                await ensure_services(app.state)
+        else:
             try:
-                svc = await build_services(settings)
-            except Exception as exc:
-                # Stay up (static UI, /health) and retry lazily per request; /ready reports the cause.
-                log.error("service initialisation failed: %s", describe_startup_error(exc))
-                app.state.startup_error = describe_startup_error(exc)
-        app.state.services = svc
-        if svc is not None:
-            try:
-                recovered = await svc.recover_stale()
-                if recovered:
-                    log.info("re-queued %d stale investigations", recovered)
+                await app.state.services.recover_stale()
             except Exception:
                 log.exception("stale investigation recovery failed")
         yield
+        task = getattr(app.state, "services_task", None)
+        if task is not None and not task.done():
+            task.cancel()
+        svc: Services | None = app.state.services
         if svc is None:
             return
         if isinstance(svc.runner, InlineRunner):
@@ -125,6 +102,14 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
         details = [{"loc": list(e.get("loc", [])), "msg": e.get("msg")} for e in exc.errors()][:20]
         return JSONResponse(status_code=422, content=_err("validation_failed", "invalid request", details))
+
+    @app.exception_handler(ServiceStartupError)
+    async def services_unavailable(_: Request, exc: ServiceStartupError) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
+            content=_err("service_unavailable", "database temporarily unavailable"),
+            headers={"Retry-After": "5"},
+        )
 
     @app.exception_handler(Exception)
     async def unhandled(_: Request, exc: Exception) -> JSONResponse:

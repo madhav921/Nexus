@@ -23,6 +23,7 @@ class Database:
             kwargs = {
                 "poolclass": NullPool,
                 "connect_args": {
+                    "timeout": settings.db_connect_timeout_seconds,
                     "statement_cache_size": 0,  # asyncpg's own cache
                     "prepared_statement_cache_size": 0,  # SQLAlchemy adapter cache
                     "prepared_statement_name_func": lambda: f"__asyncpg_{uuid4().hex}__",

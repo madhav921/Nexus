@@ -1,7 +1,7 @@
 import {
   Activity, BookOpen, CheckCheck, FlaskConical, LayoutDashboard, LogOut, PlugZap, Radar, RefreshCw, Search, Settings as SettingsIcon, Siren,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { isLoggedIn, logout } from "./api";
 import CommandPalette from "./components/CommandPalette";
@@ -10,8 +10,10 @@ import Incidents from "./pages/Incidents";
 import IncidentDetail from "./pages/IncidentDetail";
 import Login from "./pages/Login";
 import { Approvals, Evaluations, Integrations, Knowledge, Network, Settings } from "./pages/Operations";
-import Terminal from "./pages/Terminal";
 import { RANGES, REFRESH, TimeProvider, useTime, type RangeKey, type RefreshKey } from "./time";
+
+// Charting library: loaded after sign-in so the public home page stays small.
+const Terminal = lazy(() => import("./pages/Terminal"));
 
 export const NAV = [
   { to: "/", label: "Ops terminal", icon: Activity },
@@ -67,7 +69,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         <TopBar title={title} onSearch={() => setPalette(true)} />
         <main className={loc.pathname === "/" ? "full" : ""}>
           <Routes>
-            <Route path="/" element={<Terminal />} />
+            <Route path="/" element={<Suspense fallback={<p className="muted">Loading…</p>}><Terminal /></Suspense>} />
             <Route path="/overview" element={<Dashboard />} />
             <Route path="/incidents" element={<Incidents />} />
             <Route path="/incidents/:id" element={<IncidentDetail />} />

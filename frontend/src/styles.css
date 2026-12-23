@@ -24,7 +24,7 @@ button.link { background:none; color:var(--muted); font-weight:400; padding:6px 
 .stat b { display:block; font-size:26px; color:var(--text); }
 .tabs { display:flex; gap:4px; margin:14px 0; } .tabs button { background:#1f2630; color:var(--muted); } .tabs button.active { background:var(--accent); color:#0d1117; }
 .progress { margin:0; padding-left:20px; max-height:220px; overflow:auto; } .progress li { padding:2px 0; }
-.login { display:grid; place-items:center; min-height:100vh; } .login form { width:360px; display:flex; flex-direction:column; gap:10px; }
+.login { display:grid; justify-items:center; align-content:start; gap:24px; min-height:100vh; padding:40px 16px; } .login form { width:min(360px,100%); display:flex; flex-direction:column; gap:10px; }
 label { display:flex; flex-direction:column; gap:4px; color:var(--muted); font-size:12px; } label.inline { flex-direction:row; align-items:center; }
 pre { white-space:pre-wrap; background:#0d1117; padding:10px; border-radius:6px; font-size:12px; }
 .topo { width:100%; min-height:300px; } .topo text { fill:var(--text); font-size:12px; }
@@ -148,3 +148,5 @@ main.full { padding:0; overflow:hidden; }
 .watch-row .name { min-width:0; } .rca-tag { flex-shrink:0; }
 .rca-banner { white-space:nowrap; overflow:hidden; } .rca-banner .muted { overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .rca-banner b, .rca-banner .open { flex-shrink:0; }
+.sample { width:min(960px,100%); min-width:0; }
+.sample-label { border:1px solid var(--warn); color:var(--warn); border-radius:8px; padding:10px; margin-bottom:12px; }
