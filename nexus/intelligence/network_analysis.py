@@ -15,6 +15,13 @@ from nexus.domain.telemetry import CanonicalEvent, EventType
 
 ADMIN_PORTS = {22, 135, 139, 445, 3389, 5985, 5986}
 FAILED_CONN_STATES = {"S0", "REJ", "RSTO", "RSTR", "RSTOS0", "SH", "OTH"}
+INFRA_PORTS = {
+    53,
+    123,
+    5353,
+}  # DNS, NTP, mDNS: retried by every healthy device, so never scored as scans/beacons
+WEB_PORTS = {80, 443, 8080, 8443}
+SMALL_EXCHANGE_BYTES = 1000
 
 
 def is_internal(ip: str | None) -> bool:
@@ -22,6 +29,15 @@ def is_internal(ip: str | None) -> bool:
         return False
     try:
         return ipaddress.ip_address(ip).is_private
+    except ValueError:
+        return False
+
+
+def is_routable(ip: str | None) -> bool:
+    if not ip:
+        return False
+    try:
+        return ipaddress.ip_address(ip).is_global
     except ValueError:
         return False
 
@@ -41,9 +57,7 @@ def registered_domain(name: str) -> str:
 
 @dataclass
 class NetworkFinding:
-    kind: (
-        str  # suspicious_dns | port_scan | brute_force_auth | ids_alert | lateral_movement | unusual_outbound
-    )
+    kind: str  # suspicious_dns | port_scan | brute_force_auth | ids_alert | lateral_movement | c2_beaconing | traffic_flood
     confirmed: bool
     summary: str
     src: str | None
@@ -107,41 +121,130 @@ def analyze_dns(
 def analyze_scans(
     events: list[CanonicalEvent], min_ports: int = 25, min_hosts: int = 15
 ) -> list[NetworkFinding]:
-    ports: dict[str, set[tuple[str | None, int | None]]] = defaultdict(set)
+    """A source that mostly fails to connect while sweeping one port over many hosts, or many ports of one host.
+
+    Counting hosts per port keeps peer-to-peer traffic (many hosts, all on different ports) out, and DNS/NTP are
+    skipped because a device whose resolver or time servers are unreachable retries a whole pool of them.
+    """
+    hosts_by_port: dict[str, dict[int | None, set[str | None]]] = defaultdict(lambda: defaultdict(set))
+    ports_by_host: dict[str, dict[str | None, set[int | None]]] = defaultdict(lambda: defaultdict(set))
     failed: Counter[str] = Counter()
     evs_by_src: dict[str, list[CanonicalEvent]] = defaultdict(list)
     for e in events:
-        if e.event_type != EventType.NETWORK_CONNECTION or not e.src_ip:
+        if e.event_type != EventType.NETWORK_CONNECTION or not e.src_ip or e.dst_port in INFRA_PORTS:
             continue
-        ports[e.src_ip].add((e.dst_ip, e.dst_port))
+        hosts_by_port[e.src_ip][e.dst_port].add(e.dst_ip)
+        ports_by_host[e.src_ip][e.dst_ip].add(e.dst_port)
         evs_by_src[e.src_ip].append(e)
         if str(e.attributes.get("conn_state", "")) in FAILED_CONN_STATES:
             failed[e.src_ip] += 1
     out = []
-    for src, pairs in ports.items():
-        dst_ports = {p for _, p in pairs}
-        dst_hosts = {h for h, _ in pairs}
-        n = len(evs_by_src[src])
-        fail_ratio = failed[src] / n if n else 0.0
-        if (len(dst_ports) >= min_ports or len(dst_hosts) >= min_hosts) and fail_ratio >= 0.5:
+    for src, evs in evs_by_src.items():
+        sweep_port, swept = max(hosts_by_port[src].items(), key=lambda kv: len(kv[1]))
+        most_ports = max(len(p) for p in ports_by_host[src].values())
+        dst_ports = len(hosts_by_port[src])
+        dst_hosts = len(ports_by_host[src])
+        n = len(evs)
+        fail_ratio = failed[src] / n
+        if (most_ports < min_ports and len(swept) < min_hosts) or fail_ratio < 0.5:
+            continue
+        shape = (
+            f"port {sweep_port} on {len(swept)} hosts"
+            if len(swept) >= min_hosts
+            else "many ports of one host"
+        )
+        out.append(
+            NetworkFinding(
+                kind="port_scan",
+                confirmed=False,
+                summary=(
+                    f"{src} contacted {dst_ports} distinct ports on {dst_hosts} hosts ({shape}); "
+                    f"{fail_ratio:.0%} of {n} connections failed/rejected — scan-like behaviour"
+                ),
+                src=src,
+                dst=None,
+                score=round(min(max(most_ports, len(swept)) / 50, 3) + fail_ratio, 2),
+                event_ids=[e.event_id for e in evs[:20]],
+                data={
+                    "distinct_ports": dst_ports,
+                    "distinct_hosts": dst_hosts,
+                    "failed_ratio": round(fail_ratio, 2),
+                },
+                first_seen=min(e.timestamp for e in evs),
+            )
+        )
+    return out
+
+
+def _payload(e: CanonicalEvent) -> tuple[int, int]:
+    def num(v: object) -> int:
+        try:
+            return int(str(v))
+        except ValueError:
+            return 0
+
+    return num(e.attributes.get("orig_bytes")), num(e.attributes.get("resp_bytes"))
+
+
+def analyze_repeated_connections(
+    events: list[CanonicalEvent], min_beacons: int = 4, flood_connections: int = 100
+) -> list[NetworkFinding]:
+    """One source opening connection after connection to the same endpoint without exchanging real data.
+
+    - ``traffic_flood``: at least ``flood_connections`` of them in the window, nearly all empty.
+    - ``c2_beaconing``: a handful, to an external TCP endpoint, that go unanswered (malware retrying a dead control
+      server) or, on ports other than web ports, answer with the same few bytes each time (a keep-alive).
+    """
+    groups: dict[tuple[str, str, int], list[CanonicalEvent]] = defaultdict(list)
+    for e in events:
+        if (
+            e.event_type == EventType.NETWORK_CONNECTION
+            and e.src_ip
+            and e.dst_ip
+            and e.dst_port
+            and e.dst_port not in INFRA_PORTS
+        ):
+            groups[(e.src_ip, e.dst_ip, e.dst_port)].append(e)
+    out = []
+    for (src, dst, port), evs in groups.items():
+        if len(evs) < min_beacons:
+            continue
+        empty = [e for e in evs if sum(_payload(e)) == 0 and e.attributes.get("conn_state") != "SF"]
+        span = (max(e.timestamp for e in evs) - min(e.timestamp for e in evs)).total_seconds()
+        kind = ""
+        if len(evs) >= flood_connections and len(empty) / len(evs) >= 0.9:
+            kind = "traffic_flood"
+            text = (
+                f"{src} opened {len(evs)} connections to {dst}:{port} in {span:.0f}s, "
+                f"{len(empty) / len(evs):.0%} of them empty — consistent with a flood (DoS) from this host"
+            )
+            score = 2.5 + min(len(evs) / 1000, 2)
+        elif is_routable(dst) and str(evs[0].attributes.get("proto")).lower() == "tcp":
+            sizes = Counter(_payload(e) for e in evs if 0 < sum(_payload(e)) <= SMALL_EXCHANGE_BYTES)
+            same = sizes.most_common(1)[0][1] if sizes else 0
+            if len(empty) >= min_beacons:
+                kind, text = "c2_beaconing", f"{len(empty)} of {len(evs)} connections unanswered or empty"
+            elif same >= min_beacons and port not in WEB_PORTS:
+                kind, text = "c2_beaconing", f"{same} of {len(evs)} connections exchanged the same few bytes"
+            text = f"{src} keeps calling {dst}:{port}: {text if kind else ''} — consistent with C2 beaconing"
+            score = 1.5 + min(len(evs) / 20, 1.5)
+        if kind:
             out.append(
                 NetworkFinding(
-                    kind="port_scan",
+                    kind=kind,
                     confirmed=False,
-                    summary=(
-                        f"{src} contacted {len(dst_ports)} distinct ports on {len(dst_hosts)} hosts; "
-                        f"{fail_ratio:.0%} of {n} connections failed/rejected — scan-like behaviour"
-                    ),
+                    summary=text + " (heuristic)",
                     src=src,
-                    dst=None,
-                    score=round(min(len(dst_ports) / 50, 3) + fail_ratio, 2),
-                    event_ids=[e.event_id for e in evs_by_src[src][:20]],
+                    dst=dst,
+                    score=round(score, 2),
+                    event_ids=[e.event_id for e in evs[:20]],
                     data={
-                        "distinct_ports": len(dst_ports),
-                        "distinct_hosts": len(dst_hosts),
-                        "failed_ratio": round(fail_ratio, 2),
+                        "connections": len(evs),
+                        "empty": len(empty),
+                        "port": port,
+                        "span_s": round(span, 1),
                     },
-                    first_seen=min(e.timestamp for e in evs_by_src[src]),
+                    first_seen=min(e.timestamp for e in evs),
                 )
             )
     return out
@@ -275,5 +378,5 @@ def correlate_by_community_id(events: list[CanonicalEvent]) -> dict[str, list[Ca
 
 def analyze_network(events: list[CanonicalEvent]) -> list[NetworkFinding]:
     findings = analyze_alerts(events) + analyze_dns(events) + analyze_scans(events) + analyze_auth(events)
-    findings += analyze_lateral(events)
+    findings += analyze_lateral(events) + analyze_repeated_connections(events)
     return sorted(findings, key=lambda f: (f.confirmed, f.score), reverse=True)

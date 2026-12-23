@@ -287,6 +287,21 @@ RULES: list[Rule] = [
         "Internal host {c} fans out over admin protocols — possible lateral movement (heuristic).",
         "Isolate {c} and review authentication logs on the targets.",
     ),
+    Rule(
+        C.C2_BEACONING,
+        (S("net:c2_beaconing", 4, scope="host", label="repeated empty calls to one external endpoint"),),
+        ("net:c2_beaconing",),
+        "Host {c} keeps calling one external endpoint without exchanging data, like malware polling its "
+        "control server (heuristic).",
+        "Identify the process on {c} that owns the connection and check the endpoint; isolate {c} if unexplained.",
+    ),
+    Rule(
+        C.TRAFFIC_FLOOD,
+        (S("net:traffic_flood", 4, scope="host", label="mass of empty connections to one endpoint"),),
+        ("net:traffic_flood",),
+        "Host {c} is flooding one endpoint with empty connections (heuristic).",
+        "Rate-limit or isolate {c}, then find what started the flood.",
+    ),
     # Fallback: failures are localised to a service but match no known failure mode (e.g. an application error
     # switched on by a feature flag). Only used for components no specific rule explains, confidence capped at
     # LOW, and ranked below any specific hypothesis that has at least LOW confidence.

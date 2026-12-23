@@ -1,3 +1,3 @@
-"""Nexus — agentic incident intelligence and causal root-cause analysis."""
+"""NEXUS: Network Event eXamination and Understanding System."""
 
 __version__ = "0.1.0"

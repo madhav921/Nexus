@@ -1,5 +1,7 @@
 # Architecture
 
+For what the analysis does step by step, see [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
+
 Nexus is a modular monolith: a single Python package (`nexus`) deployed as one API image (which also serves the
 built UI) and N worker processes running the same code. Microservices were deliberately avoided — the domain modules
 share one evidence model and one database, and splitting them would add network hops without isolating any real

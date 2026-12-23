@@ -30,7 +30,7 @@ from nexus.simulation.harness import prepare  # noqa: E402
 from nexus.simulation.scenarios import get_scenario  # noqa: E402
 from nexus.simulation.topology import edges  # noqa: E402
 
-SCENARIO = "database_connection_exhaustion"
+SCENARIO = "dns_exfiltration"
 OUT = ROOT / "frontend" / "src" / "sample" / "investigation.json"
 EVIDENCE_FIELDS = (
     "evidence_id",

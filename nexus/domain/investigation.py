@@ -41,6 +41,8 @@ class IncidentCategory(StrEnum):
     BRUTE_FORCE_AUTH = "brute_force_auth"
     IDS_ALERT = "ids_alert"
     LATERAL_MOVEMENT = "lateral_movement"
+    C2_BEACONING = "c2_beaconing"
+    TRAFFIC_FLOOD = "traffic_flood"
     UNKNOWN = "unknown"
 
 
@@ -50,6 +52,8 @@ SECURITY_CATEGORIES = {
     IncidentCategory.BRUTE_FORCE_AUTH,
     IncidentCategory.IDS_ALERT,
     IncidentCategory.LATERAL_MOVEMENT,
+    IncidentCategory.C2_BEACONING,
+    IncidentCategory.TRAFFIC_FLOOD,
 }
 
 

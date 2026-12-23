@@ -22,8 +22,8 @@ export default function Login({ onDone }: { onDone: () => void }) {
   return (
     <div className="login">
       <form onSubmit={submit} className="card">
-        <h2>◆ Nexus</h2>
-        <p className="muted">Agentic incident intelligence</p>
+        <h2>◆ NEXUS</h2>
+        <p className="muted">Network Event eXamination and Understanding System</p>
         <BackendNotice />
         <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
         <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={mode === "register" ? 12 : 1} /></label>

@@ -128,6 +128,12 @@ PLAYBOOK: dict[IncidentCategory, list[tuple[RemediationActionType, RiskLevel, li
     C.LATERAL_MOVEMENT: [
         (A.ISOLATE_HOST, RiskLevel.HIGH, ["incident response engaged"], "no further admin-protocol fan-out")
     ],
+    C.C2_BEACONING: [
+        (A.ISOLATE_HOST, RiskLevel.HIGH, ["owning process identified"], "no further calls to the endpoint")
+    ],
+    C.TRAFFIC_FLOOD: [
+        (A.ISOLATE_HOST, RiskLevel.HIGH, ["host is not a load generator"], "connection rate back to baseline")
+    ],
 }
 
 

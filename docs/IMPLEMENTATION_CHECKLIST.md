@@ -32,7 +32,7 @@ Legend: `[x]` done and tested · `[~]` implemented, verification incomplete · `
 - [x] Metric anomaly detection (robust z, thresholds, onset, trend)
 - [x] Trace analysis (deepest failure, propagation, slow spans, dependency edges)
 - [x] Change correlation relative to per-service onset
-- [x] Network analytics (DNS tunnelling, scans, brute force, IDS alerts, lateral movement, Community ID)
+- [x] Network analytics (DNS tunnelling, scans, brute force, IDS alerts, lateral movement, C2 beaconing, floods, Community ID)
 
 ## Phase 4 — Agentic harness
 - [x] Provider abstraction (OpenAI-compatible, Anthropic, Gemini, Ollama, mock-for-tests), retries, fallback, rate limit

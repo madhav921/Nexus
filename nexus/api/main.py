@@ -60,14 +60,14 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     prod = settings.environment == Environment.PRODUCTION
     app = FastAPI(
-        title="Nexus Incident Intelligence API",
+        title="Nexus API",
         version=__version__,
         lifespan=lifespan,
         docs_url=None if prod else "/docs",
         openapi_url=None if prod else "/openapi.json",
         redoc_url=None if prod else "/redoc",
-        description="Agentic incident investigation: multi-signal telemetry correlation, evidence-backed "
-        "root cause analysis, network investigation and verified remediation.",
+        description="Network Event eXamination and Understanding System: network traffic and service-call analysis, "
+        "evidence-backed explanations and verified remediation.",
     )
     app.state.settings = settings
     app.state.services = services

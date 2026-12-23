@@ -1,19 +1,26 @@
-# Nexus — Agentic Incident Intelligence & Causal Root-Cause Analysis
+# NEXUS: Network Event eXamination and Understanding System
 
-Nexus investigates production incidents the way a strong SRE does: it pulls logs, metrics, traces, deployment
-changes and network-sensor events for the incident window, compares them against a baseline, builds competing
-root-cause hypotheses that cite the exact evidence for and against each one, proposes allowlisted fixes that a
-human must approve, and then checks real post-fix telemetry to say whether the fix worked.
+Nexus reads network traffic records and explains what is wrong: which device is misbehaving, or which connection between two
+services is failing, with the exact records that show it. It works on two levels:
 
-It works on reliability incidents (pool exhaustion, bad deploys, crashes, leaks, timeouts, cache and queue
-failures) and on network-security events from Zeek and Suricata (DNS tunnelling, scans, brute force, IDS
-alerts, lateral movement), using one investigation engine, one evidence model and one evaluation harness.
+- **Device traffic** (Zeek and Suricata): port scans, calls to malware control servers, floods, DNS tunnelling, brute force,
+  lateral movement and IDS alerts.
+- **Calls between services** (OpenTelemetry): time lost on the network versus inside a service, dropped or altered replies,
+  unanswered calls, and the logs, metrics and deployments around them.
 
-**Live demo:** https://nexus-incident-intelligence-three.vercel.app — register any email, then pick a scenario under *Fault-injection demo* and press *Run* (synthetic data, free-tier hosting). The home page shows a sample investigation without signing in.
+Findings are ranked as competing explanations with evidence for and against. Fixes are proposed from an allowlist, need human
+approval, and are checked against real telemetry afterwards. It needs no LLM: [how it works](docs/HOW_IT_WORKS.md).
 
-**Tested on public data:** on 296 held-out cases of [OpenRCA 2.0](https://arxiv.org/abs/2606.27154), Nexus names the exact
-service and fault type in **66.5%** (95% CI 61.0–71.7%) without an LLM. A loudest-service baseline gets 14.5%.
-[Method, failures and limitations](reports/openrca2.md)
+**Live demo:** https://nexus-incident-intelligence-three.vercel.app — the home page shows a sample investigation without signing in. To run one, register any email, pick a scenario under *Fault-injection demo* and press *Run* (synthetic data, free-tier hosting).
+
+**Tested on public data, without an LLM:**
+
+| Dataset | Held-out result | Compared with |
+|---|---|---|
+| [IoT-23](reports/iot23.md): Zeek logs of real malware, 6 unseen families | flags **96.7%** of malicious device-windows at 96.6% precision (F1 0.967) | 0.716 before this work; a 20-connections rule **ties** at 0.966 |
+| [OpenRCA 2.0](reports/openrca2.md): 296 injected faults in microservices | exact service and fault type in **66.5%** (95% CI 61.0–71.7%) | 14.5% for blaming the loudest service |
+
+![Network traffic findings (simulated data)](docs/screenshots/network-traffic.png)
 
 ![Ops terminal](docs/screenshots/ops-terminal.png)
 
@@ -31,7 +38,7 @@ service and fault type in **66.5%** (95% CI 61.0–71.7%) without an LLM. A loud
 
 ## 1. Problem
 
-During an incident the hard questions are *what started it*, *what is just a symptom*, and *did the fix
+When a network misbehaves the hard questions are *where it started*, *what is just a symptom*, and *did the fix
 work*. Dashboards show correlated red lines; LLM chat over raw logs produces confident stories with no
 receipts. Nexus separates **observed facts**, **derived correlations**, **AI-generated hypotheses** and
 **verified conclusions**, never presents temporal correlation as causation, and only upgrades a hypothesis to
@@ -39,13 +46,17 @@ receipts. Nexus separates **observed facts**, **derived correlations**, **AI-gen
 
 ## 2. Features
 
+- **Network traffic analysis** — per-device rules over Zeek and Suricata events for scans, C2 beaconing, floods, DNS
+  tunnelling, brute force and lateral movement, with Community ID linking both sensors' view of one connection. Packets are
+  decoded by Zeek or Suricata, not by Nexus.
+- **Call-path analysis** — compares both ends of every service call to separate time lost on the network from time lost inside
+  a service.
 - **Multi-signal ingestion** — OpenTelemetry (OTLP/JSON receiver + collector), any JSON-lines/plain-text app log,
   LogHub (HDFS, BGL, Spark, Zookeeper), Zeek (JSON/TSV), Suricata `eve.json`, CIC-IDS2017 flows, deployment/config
   changes, GitHub deployments/commits, Prometheus exports, optional Kafka stream. Malformed records are quarantined.
 - **Deterministic intelligence first** — Drain3 template mining and novelty, robust-z metric anomalies with onset
-  and trend detection, trace failure-origin and propagation analysis, call-path analysis that separates time lost
-  inside a service from time lost between services, change correlation against per-service onset,
-  network analytics with Community ID cross-sensor correlation. Works with no LLM at all.
+  and trend detection, trace failure-origin and propagation analysis, and change correlation against per-service onset.
+  Works with no LLM at all.
 - **Agentic investigation (LangGraph)** — triage → parallel specialist agents → evidence aggregation → hypothesis
   generation/validation → bounded re-investigation → report → remediation → human approval (interrupt) →
   execution → verification. Checkpointed (SQLite/Postgres): an interrupted investigation resumes without
@@ -64,7 +75,7 @@ receipts. Nexus separates **observed facts**, **derived correlations**, **AI-gen
 - **Security** — Argon2id, short-lived JWT + rotating refresh tokens with reuse detection, RBAC (admin/user/viewer),
   tenant isolation, rate limiting, size limits, security headers, upload validation, redaction before any data
   leaves the process, prompt-injection delimiting.
-- **Evaluation** — the public OpenRCA 2.0 benchmark with the authors' scorer, plus a synthetic 80-scenario regression
+- **Evaluation** — IoT-23 malware traffic, the public OpenRCA 2.0 benchmark with the authors' scorer, plus a synthetic 80-scenario regression
   suite (standard, hard with signal dropout, healthy controls).
 - **UI** — dashboard, incidents, live investigation progress (SSE), hypotheses, timeline, evidence explorer,
   service topology, remediation approvals, network findings, historical search, integration health, evaluation.
@@ -296,7 +307,26 @@ Interactive docs at `/docs` (disabled in production). Main groups (all under `/a
 
 ## 13. Evaluation
 
-### Public benchmark: OpenRCA 2.0
+### Network traffic: IoT-23
+
+Zeek connection logs of devices infected with real malware, and of clean smart-home devices. Whole malware families were held
+out: 12 captures, 1.2 million connections, run once after the code was frozen.
+
+| 2,314 device-windows | precision | recall | F1 |
+|---|---|---|---|
+| Nexus | 96.6% | 96.7% | **0.967** |
+| Nexus before this work | 99.3% | 56.0% | 0.716 |
+| flag 20+ connections in 5 minutes | 96.7% | 96.5% | 0.966 |
+
+Nexus ties the simple rule at spotting infected devices. It also says what it saw: "port scan" was right 682 of 682 times,
+"C2 beaconing" only 287 of 814. It raised 21 false alarms on a clean Echo Dot. Method and failures:
+[reports/iot23.md](reports/iot23.md).
+
+```bash
+nexus eval-iot23 --split test --out out
+```
+
+### Service calls: OpenRCA 2.0
 
 455 recorded fault injections in three microservice systems, scored with the authors' own scorer. Rules were tuned on 159
 development cases; the 296 test cases were run once, after the code was frozen. No LLM, no API key.
@@ -356,7 +386,10 @@ deployment; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for a production checkl
 
 ## 16. Limitations
 
-- Accuracy is measured on injected faults (OpenRCA 2.0) and simulated ones, not on labelled production incidents.
+- Accuracy is measured on lab malware traffic (IoT-23), injected faults (OpenRCA 2.0) and simulated ones, not on labelled
+  production incidents.
+- Nexus reads Zeek and Suricata output. It does not capture or decode packets.
+- C2 beaconing is a broad rule: repeated scan attempts and some healthy devices trigger it too.
 - Live OpenSearch/Prometheus/Tempo adapters, Fluent Bit network shipping and the Kafka consumer are exercised against
   real containers in the `live-backends` workflow, with synthetic OTLP/Zeek/Suricata input. The Astronomy Shop
   live-mode loop (real traffic, `paymentFailure` flag) runs in the `astronomy-shop` workflow with the demo's minimal
