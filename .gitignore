@@ -11,6 +11,7 @@ data/
 reports/*.json
 !reports/openrca2_*.json
 !reports/.gitkeep
+!reports/iot23*
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
