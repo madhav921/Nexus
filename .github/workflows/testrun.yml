@@ -1,0 +1,17 @@
+name: testrun
+on: { push: { branches: ["bench/test"] } }
+permissions: { contents: write }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { ref: 73a6020187bfc974541c3bb7c5558f87751bf33c }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - run: uv venv -q -p 3.12 && uv pip install -q -e ".[dev,openrca2]"
+      - run: git rev-parse HEAD && .venv/bin/nexus eval-openrca2 --split test --workers 4 --out /tmp/out
+      - run: .venv/bin/nexus eval-openrca2 --split dev --workers 4 --out /tmp/out
+      - run: |
+          git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git checkout --orphan results && git rm -rfq . && cp /tmp/out/*.json . && git add -f openrca2_*.json && git commit -qm "OpenRCA 2.0 results of 73a6020187bfc974541c3bb7c5558f87751bf33c" && git push -f origin HEAD:refs/heads/bench/results
