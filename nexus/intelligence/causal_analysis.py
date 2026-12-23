@@ -41,6 +41,7 @@ class Clause:
     scope: str = "self"  # self | ref (evidence names component as failing dependency) | caller | host | any
     contra: bool = False
     label: str = ""
+    unless: str = ""  # a contradiction is void when the component also has this tag
 
 
 @dataclass(frozen=True)
@@ -56,8 +57,8 @@ def S(tag: str, w: float, scope: str = "self", label: str = "") -> Clause:
     return Clause(tag, w, scope, False, label or tag)
 
 
-def X(tag: str, w: float, scope: str = "self", label: str = "") -> Clause:
-    return Clause(tag, w, scope, True, label or tag)
+def X(tag: str, w: float, scope: str = "self", label: str = "", unless: str = "") -> Clause:
+    return Clause(tag, w, scope, True, label or tag, unless)
 
 
 RULES: list[Rule] = [
@@ -106,7 +107,13 @@ RULES: list[Rule] = [
                 label="callers report connection refused to this service",
             ),
             S("trace:origin", 1.5),
-            X("metric:availability:normal", 3, label="availability normal"),
+            S("trace:unanswered", 2, scope="ref", label="calls to this service fail without reaching it"),
+            X(
+                "metric:availability:normal",
+                3,
+                label="availability normal",
+                unless="metric:restarts:anomalous",  # a quick restart barely moves availability
+            ),
         ),
         ("metric:availability:anomalous", "log:sig:crash", "metric:restarts:anomalous"),
         "{c} is crashing or unavailable; dependent services fail when calling it.",
@@ -116,6 +123,8 @@ RULES: list[Rule] = [
         C.DEPENDENCY_TIMEOUT,
         (
             S("trace:slow", 3, label="spans in this service are much slower than baseline"),
+            S("trace:self_slow", 3, label="time is lost inside this service, not in its dependencies"),
+            S("trace:self_slow:dominant", 2, label="largest latency increase in the system"),
             S("metric:latency_p99_ms:anomalous", 1.5, label="p99 latency anomaly"),
             S("log:sig:timeout", 2.5, scope="ref", label="callers time out calling this service"),
             S("trace:origin", 1),
@@ -127,7 +136,7 @@ RULES: list[Rule] = [
             ),
             X("log:sig:oom", 1.5, label="memory exhaustion of the same service explains the latency"),
         ),
-        ("trace:slow", "log:sig:timeout"),
+        ("trace:slow", "trace:self_slow", "log:sig:timeout"),
         "{c} became slow; callers hit deadlines/timeouts.",
         "Profile {c} (slow downstream, lock contention, resource limits); scale out or restart if degraded.",
     ),
@@ -193,6 +202,35 @@ RULES: list[Rule] = [
         ("log:sig:config", "change:config:precedes"),
         "A configuration change to {c} left it misconfigured.",
         "Compare the current configuration with the last known good one and revert.",
+    ),
+    Rule(
+        C.NETWORK_FAULT,
+        (
+            S("trace:link_slow", 3, label="time is lost between this service and a dependency"),
+            S("trace:link_slow:dominant", 2, label="largest latency increase in the system"),
+            S("trace:unanswered_stall", 2.5, label="calls hang until they time out"),
+            S("trace:unanswered_stall:dominant", 2),
+            S("trace:caller_only_error", 4, label="errors on calls the dependency answered normally"),
+            S("trace:caller_only_error:dominant", 2),
+            S("trace:unanswered", 2.5, label="calls fail without reaching the dependency"),
+            S("trace:unanswered:dominant", 1.5),
+        ),
+        ("trace:link_slow", "trace:unanswered_stall", "trace:caller_only_error", "trace:unanswered"),
+        "Calls from {c} to a dependency are delayed, dropped or altered between the two services.",
+        "Check the network path, proxies and service-mesh policies between {c} and the dependency.",
+    ),
+    Rule(
+        C.APPLICATION_ERROR,
+        (
+            S("trace:internal_error", 3, label="requests fail inside this service while its calls succeed"),
+            S("trace:internal_error:dominant", 2),
+            S("log:novel", 0.5),
+            S("metric:error_rate:anomalous", 0.5),
+            X("trace:caller_only_error", 3, label="errors come from altered dependency responses"),
+        ),
+        ("trace:internal_error",),
+        "{c} fails requests itself; the calls it makes succeed.",
+        "Inspect the exceptions of the failing operation in {c} and its recent code changes.",
     ),
     # ---------------------------------------------------------------- security
     Rule(
@@ -400,6 +438,8 @@ def generate_hypotheses(
             s_score = c_score = 0.0
             for clause in rule.clauses:
                 matched = idx.match(clause, comp, graph)
+                if matched and clause.unless and idx.by_tag_service.get((clause.unless, comp)):
+                    continue
                 if matched:
                     # each satisfied clause contributes its weight once, however many items match it
                     target = contra if clause.contra else support

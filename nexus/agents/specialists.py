@@ -18,6 +18,7 @@ from nexus.domain.investigation import (
     TelemetryEvidence,
 )
 from nexus.domain.telemetry import Severity
+from nexus.intelligence.call_analysis import EXTERNAL, LATENCY_KINDS, STALL_MS, CallFinding
 from nexus.orchestration.state import InvestigationRuntime, InvestigationState, ev_dump
 from nexus.tools.diagnostics import (
     DeploymentHistoryOut,
@@ -202,6 +203,69 @@ async def traces_agent(state: InvestigationState, rt: InvestigationRuntime) -> l
     for e in evidence:
         if "trace:slow" in e.tags and set(topo.get(e.service or "", [])) & slow:
             e.tags = ["trace:slow_propagated"]
+    return evidence + _call_evidence(out.call_findings)
+
+
+def _call_evidence(findings: list[CallFinding]) -> list[TelemetryEvidence]:
+    """Evidence from call-path analysis. The largest latency and the largest error finding are tagged dominant."""
+    evidence = []
+    seen_latency = seen_error = False
+    for f in findings:
+        latency = f.kind in LATENCY_KINDS
+        tag = f"trace:{f.kind}"
+        d = f.detail
+        if f.kind == "unanswered" and float(d.get("p50_ms") or 0) >= STALL_MS:
+            tag = "trace:unanswered_stall"  # waited for a timeout, as opposed to an immediate refusal
+            latency = True
+        tags = [tag]
+        if not (seen_latency if latency else seen_error):
+            tags.append(f"{tag}:dominant")
+        seen_latency, seen_error = seen_latency or latency, seen_error or not latency
+        if f.kind == "link_slow":
+            what = (
+                f"time lost between {f.service} and {f.dependency}: median {d['baseline_p50_ms']} -> {d['p50_ms']} ms,"
+                f" p95 {d['p95_ms']} ms"
+            )
+        elif f.kind == "self_slow":
+            what = (
+                f"'{f.operation[:80]}' in {f.service} itself is slower (children excluded): median "
+                f"{d['baseline_p50_ms']} -> {d['p50_ms']} ms, p95 {d['p95_ms']} ms"
+            )
+        elif f.kind == "caller_only_error":
+            what = f"{f.service} records errors calling {f.dependency}, which answered normally"
+        elif f.kind == "unanswered":
+            what = (
+                f"calls from {f.service} to {f.dependency or 'an unknown service'} fail without reaching it"
+            )
+        else:
+            what = f"'{f.operation[:80]}' in {f.service} fails although the calls it made succeeded"
+        data: dict[str, Any] = {
+            "finding": f.kind,
+            "operation": f.operation,
+            "calls": f.calls,
+            "affected": f.affected,
+            "share": f.share,
+            "impact": f.impact,
+            **d,
+        }
+        if f.dependency == EXTERNAL:
+            data["external_dependency"] = True
+        elif f.dependency:
+            data["dependency"] = f.dependency
+        evidence.append(
+            TelemetryEvidence(
+                key=f"call|{f.kind}|{f.service}|{f.dependency}",
+                signal=EvidenceSignal.TRACE,
+                agent="traces",
+                service=f.service,
+                tags=tags,
+                summary=f"{what} ({f.affected}/{f.calls} calls)",
+                references=[f"trace:{t}" for t in f.sample_traces],
+                data=data,
+                score=round(min(f.impact, 10.0), 3),
+                kind=FindingKind.DERIVED_CORRELATION,
+            )
+        )
     return evidence
 
 

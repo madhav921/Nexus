@@ -68,6 +68,8 @@ class InvestigationEngine:
             plan_remediation=plan_remediation,
             verify=verify_recovery,
             create_incident=self.create_incident,
+            max_trace_spans=self.settings.max_trace_spans,
+            call_path_analysis=self.settings.call_path_analysis,
         )
         ctx = ToolContext(
             tenant_id=tenant_id,

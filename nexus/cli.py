@@ -194,6 +194,16 @@ async def cmd_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_eval_openrca2(args: argparse.Namespace) -> int:
+    from nexus.evaluation.openrca2 import render_summary, run, write_results
+
+    report = run(args.split, args.limit, tuple(args.approaches), args.workers, args.cache_dir)
+    path = write_results(report, args.out)
+    print(render_summary(report))
+    print(f"wrote {path}", file=sys.stderr)
+    return 0
+
+
 def cmd_eval_cicids(args: argparse.Namespace) -> int:
     from nexus.evaluation.cicids import evaluate_files, write_cicids_report
 
@@ -314,6 +324,19 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--limit", type=int, default=0, help="max flows per file (0 = all)")
     ev.add_argument("--out", default="reports")
 
+    eo = sub.add_parser("eval-openrca2", help="run Nexus and a baseline on the public OpenRCA 2.0 benchmark")
+    eo.add_argument("--split", choices=["dev", "test"], default="dev")
+    eo.add_argument("--limit", type=int, default=None, help="number of cases (default: the whole split)")
+    eo.add_argument(
+        "--approaches",
+        nargs="+",
+        default=["baseline", "nexus_before", "nexus"],
+        choices=["baseline", "nexus_before", "nexus"],
+    )
+    eo.add_argument("--workers", type=int, default=2)
+    eo.add_argument("--cache-dir", default=None, help="Hugging Face cache directory")
+    eo.add_argument("--out", default="reports")
+
     ca = sub.add_parser("create-admin", help="create an admin user and tenant (password from prompt or env)")
     ca.add_argument("--email", required=True)
     ca.add_argument("--organisation", default="Nexus")
@@ -342,6 +365,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_migrate(args)
     if args.cmd == "eval-cicids":
         return cmd_eval_cicids(args)
+    if args.cmd == "eval-openrca2":
+        return cmd_eval_openrca2(args)
     if args.cmd == "mcp":
         from nexus.mcp_server.server import main as mcp_main
 

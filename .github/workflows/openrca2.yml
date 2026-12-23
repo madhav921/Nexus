@@ -1,0 +1,22 @@
+name: openrca2
+# Public benchmark: downloads OpenRCA 2.0 (pinned revision) from Hugging Face and scores Nexus with the authors' scorer.
+on:
+  workflow_dispatch:
+    inputs:
+      split: { description: "dev or test", type: choice, options: [dev, test], default: test }
+      limit: { description: "number of cases (empty = whole split)", default: "" }
+permissions: { contents: read }
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      SPLIT: ${{ inputs.split || 'dev' }}
+      LIMIT: ${{ inputs.limit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: uv venv -p 3.12 && uv pip install -e ".[dev,openrca2]"
+      - run: .venv/bin/nexus eval-openrca2 --split "$SPLIT" ${LIMIT:+--limit "$LIMIT"} --workers 4 --out reports
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with: { name: openrca2, path: reports/openrca2_*.json }

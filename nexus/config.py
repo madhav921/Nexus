@@ -103,6 +103,10 @@ class Settings(BaseSettings):
     max_tool_calls: int = 60
     tool_timeout_seconds: float = 20.0
     max_evidence_items_per_agent: int = 25
+    # Spans read per window by trace analysis. Larger windows are sampled evenly over time.
+    max_trace_spans: int = 4000
+    # Compare both ends of every call (link delay, self time, unanswered calls); needs OTel span kinds.
+    call_path_analysis: bool = True
     llm_token_budget: int = 60_000
 
     # LLM providers. Format "<provider>:<model>", e.g. "openai:gpt-4.1-mini", "anthropic:claude-sonnet-4-5",

@@ -16,6 +16,8 @@ class MemoryTelemetryStore:
         self.spans: dict[str, list[Span]] = defaultdict(list)
         self.changes: dict[str, list[ChangeEvent]] = defaultdict(list)
         self._event_ids: dict[str, set[str]] = defaultdict(set)
+        self._series: dict[tuple[str, str, str | None], list[MetricPoint]] = defaultdict(list)
+        self._traces: dict[tuple[str, str], list[Span]] = defaultdict(list)
 
     async def write_events(self, tenant_id: str, events: list[CanonicalEvent]) -> int:
         ids = self._event_ids[tenant_id]
@@ -31,10 +33,16 @@ class MemoryTelemetryStore:
     async def write_metrics(self, tenant_id: str, points: list[MetricPoint]) -> int:
         self.metrics[tenant_id].extend(points)
         self.metrics[tenant_id].sort(key=lambda p: p.timestamp)
+        for p in points:
+            self._series[(tenant_id, p.name, p.service)].append(p)
+        for key in {(tenant_id, p.name, p.service) for p in points}:
+            self._series[key].sort(key=lambda p: p.timestamp)
         return len(points)
 
     async def write_spans(self, tenant_id: str, spans: list[Span]) -> int:
         self.spans[tenant_id].extend(spans)
+        for s in spans:
+            self._traces[(tenant_id, s.trace_id)].append(s)
         return len(spans)
 
     async def write_changes(self, tenant_id: str, changes: list[ChangeEvent]) -> int:
@@ -73,11 +81,12 @@ class MemoryTelemetryStore:
     async def query_metric(
         self, tenant_id: str, name: str, start: datetime, end: datetime, service: str | None = None
     ) -> list[MetricPoint]:
-        return [
-            p
-            for p in self.metrics[tenant_id]
-            if p.name == name and start <= p.timestamp <= end and (service is None or p.service == service)
-        ]
+        points = (
+            self._series.get((tenant_id, name, service), [])
+            if service is not None
+            else [p for p in self.metrics[tenant_id] if p.name == name]
+        )
+        return [p for p in points if start <= p.timestamp <= end]
 
     async def list_series(
         self, tenant_id: str, start: datetime, end: datetime, service: str | None = None
@@ -92,7 +101,7 @@ class MemoryTelemetryStore:
         )
 
     async def get_trace(self, tenant_id: str, trace_id: str) -> list[Span]:
-        return sorted((s for s in self.spans[tenant_id] if s.trace_id == trace_id), key=lambda s: s.start)
+        return sorted(self._traces.get((tenant_id, trace_id), []), key=lambda s: s.start)
 
     async def find_spans(
         self,

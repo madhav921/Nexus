@@ -34,6 +34,8 @@ class IncidentCategory(StrEnum):
     CACHE_FAILURE = "cache_failure"
     QUEUE_CONSUMER_LAG = "queue_consumer_lag"
     CONFIG_ERROR = "config_error"
+    NETWORK_FAULT = "network_fault"  # the path between two services delays, drops or alters calls
+    APPLICATION_ERROR = "application_error"  # a service fails although its dependencies answer normally
     SUSPICIOUS_DNS = "suspicious_dns"
     PORT_SCAN = "port_scan"
     BRUTE_FORCE_AUTH = "brute_force_auth"

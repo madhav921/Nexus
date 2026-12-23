@@ -17,6 +17,7 @@ from nexus.domain.investigation import (
 )
 from nexus.domain.ports import LogQuery, TelemetryGateway
 from nexus.domain.telemetry import CanonicalEvent, ChangeEvent, EventType, MetricPoint, Severity, Span
+from nexus.intelligence.call_analysis import CallFinding, analyze_calls
 from nexus.intelligence.log_patterns import LogPatternAnalyzer, burst_onset, compare_windows, dedupe
 from nexus.intelligence.metrics_analysis import analyze_metric
 from nexus.intelligence.network_analysis import analyze_network, correlate_by_community_id
@@ -162,6 +163,7 @@ class TraceAnalysisOut(BaseModel):
     error_edges: list[tuple[str, str, int]]
     propagation_paths: list[tuple[list[str], int]]
     sample_traces: dict[str, list[str]]
+    call_findings: list[CallFinding] = Field(default_factory=list)
 
 
 class TopologyIn(Window):
@@ -260,6 +262,8 @@ class ToolDeps:
     plan_remediation: Callable[[RootCauseHypothesis, list[str], str], RemediationPlan] | None = None
     verify: Callable[[ToolContext, VerifyRecoveryIn], Awaitable[VerificationResult]] | None = None
     known_services: set[str] = field(default_factory=set)
+    max_trace_spans: int = 4000
+    call_path_analysis: bool = True
 
 
 DEFAULT_METRICS = [
@@ -425,6 +429,23 @@ async def get_trace(ctx: ToolContext, a: GetTraceIn) -> GetTraceOut:
     )
 
 
+async def _window_spans(ctx: ToolContext, start: datetime, end: datetime, limit: int) -> list[Span]:
+    """Spans of a window. When it holds more than ``limit``, read equal time slices instead of only its start."""
+    traces = _deps(ctx).gateway.traces
+    spans = await traces.find_spans(ctx.tenant_id, start, end, limit=limit)
+    if len(spans) < limit:
+        return spans
+    slices = 8
+    step = (end - start) / slices
+    out: dict[tuple[str, str], Span] = {}
+    for i in range(slices):
+        part = await traces.find_spans(
+            ctx.tenant_id, start + i * step, start + (i + 1) * step, limit=limit // slices
+        )
+        out.update({(s.trace_id, s.span_id): s for s in part})
+    return list(out.values())
+
+
 async def analyze_traces(ctx: ToolContext, a: TraceAnalysisIn) -> TraceAnalysisOut:
     gw = _deps(ctx).gateway
     err_spans = await gw.traces.find_spans(ctx.tenant_id, a.start, a.end, errors_only=True, limit=5000)
@@ -432,8 +453,9 @@ async def analyze_traces(ctx: ToolContext, a: TraceAnalysisIn) -> TraceAnalysisO
     spans: list[Span] = []
     for tid in trace_ids:
         spans += await gw.traces.get_trace(ctx.tenant_id, tid)
-    sample = await gw.traces.find_spans(ctx.tenant_id, a.start, a.end, limit=4000)
-    base = await gw.traces.find_spans(ctx.tenant_id, a.baseline_start, a.baseline_end, limit=4000)
+    deps = _deps(ctx)
+    sample = await _window_spans(ctx, a.start, a.end, deps.max_trace_spans)
+    base = await _window_spans(ctx, a.baseline_start, a.baseline_end, deps.max_trace_spans)
     analysis = analyze_spans(spans, base)
     latency = analyze_spans(sample, base)
     return TraceAnalysisOut(
@@ -445,12 +467,13 @@ async def analyze_traces(ctx: ToolContext, a: TraceAnalysisIn) -> TraceAnalysisO
         error_edges=[(a_, b, n) for (a_, b), n in analysis.error_edges.most_common(20)],
         propagation_paths=[(list(p), n) for p, n in analysis.propagation.most_common(10)],
         sample_traces={k: v for k, v in analysis.sample_traces.items()},
+        call_findings=analyze_calls(sample, base)[:40] if deps.call_path_analysis else [],
     )
 
 
 async def get_service_topology(ctx: ToolContext, a: TopologyIn) -> TopologyOut:
     deps = _deps(ctx)
-    spans = await deps.gateway.traces.find_spans(ctx.tenant_id, a.start, a.end, limit=5000)
+    spans = await _window_spans(ctx, a.start, a.end, max(5000, deps.max_trace_spans))
     observed = analyze_spans(spans).edges
     graph = ServiceGraph(deps.static_topology)
     for caller, callee in observed:
