@@ -131,7 +131,7 @@ def load_case(view: AgentView) -> CaseTelemetry:
     bounds: dict[str, tuple[int, int]] = {}
     for window in ("normal", "abnormal"):
         rows = con.execute(
-            f"""select epoch_us(time), trace_id, span_id, parent_span_id, service_name, span_name, duration,
+            f"""select epoch_us(time::timestamptz), trace_id, span_id, parent_span_id, service_name, span_name, duration,
                        "attr.span_kind", "attr.status_code", "attr.http.response.status_code"
                 from {view.sql(f"{window}_traces.parquet")} order by time"""
         ).fetchall()
@@ -212,7 +212,7 @@ def _platform_metrics(con: Any, view: AgentView) -> list[MetricPoint]:
     }
     names = ",".join(f"'{n}'" for n in sorted(wanted))
     union = " union all ".join(
-        f"""select epoch_us(time) t, metric, value, service_name s, "attr.k8s.pod.name" pod
+        f"""select epoch_us(time::timestamptz) t, metric, value, service_name s, "attr.k8s.pod.name" pod
             from {view.sql(f"{w}_metrics.parquet")} where metric in ({names})"""
         for w in ("normal", "abnormal")
     )
@@ -254,7 +254,7 @@ def _logs(con: Any, view: AgentView) -> list[CanonicalEvent]:
     out = []
     for window in ("normal", "abnormal"):
         rows = con.execute(
-            f"""select epoch_us(time), upper(level), service_name, message, trace_id, span_id
+            f"""select epoch_us(time::timestamptz), upper(level), service_name, message, trace_id, span_id
                 from {view.sql(f"{window}_logs.parquet")} where upper(level) in ({levels})
                 order by time limit 20000"""
         ).fetchall()

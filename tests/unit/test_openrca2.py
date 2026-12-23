@@ -40,7 +40,7 @@ def _write_case(root: Path, delay_ms: float) -> Path:
                 start = t + timedelta(milliseconds=off)
                 rows.append((start, tid, sid, parent, svc, name, int(ms * 1e6), kind, "Unset", None))
         con.execute(
-            """create or replace table t(time timestamptz, trace_id varchar, span_id varchar, parent_span_id varchar,
+            """create or replace table t(time timestamptz_ns, trace_id varchar, span_id varchar, parent_span_id varchar,
             service_name varchar, span_name varchar, duration ubigint, "attr.span_kind" varchar,
             "attr.status_code" varchar, "attr.http.response.status_code" usmallint)"""
         )
