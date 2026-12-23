@@ -287,6 +287,7 @@ class Answer:
     edges: list[tuple[str, str]] = field(default_factory=list)
     finding: str | None = None
     explanation: str = ""
+    also: list[str] = field(default_factory=list)  # other services that are down at the same time
 
 
 def classify_fault_kind(category: str, evidence: list[dict[str, Any]]) -> str:
@@ -303,6 +304,8 @@ def classify_fault_kind(category: str, evidence: list[dict[str, Any]]) -> str:
     if category != "network_fault":
         return fixed.get(category, "network_delay")
     findings = [e["data"] for e in evidence if e.get("data", {}).get("finding")]
+    lost = [d for d in findings if d["finding"] == "unanswered"]
+    worst = max(lost, key=lambda d: d["impact"]) if lost else None
     errors = [d for d in findings if d["finding"] == "caller_only_error"]
     if errors:
         d = max(errors, key=lambda d: d["impact"])
@@ -312,11 +315,10 @@ def classify_fault_kind(category: str, evidence: list[dict[str, Any]]) -> str:
             return "http_response_status_modified"
         return "http_payload_modified"  # the callee rejected a request that used to be valid
     slow = [d for d in findings if d["finding"] == "link_slow"]
+    if worst and worst["p50_ms"] < STALL_MS and (worst["share"] >= 0.5 or not slow):
+        return "http_aborted"  # refused immediately
     if slow:
         return _latency_kind(max(slow, key=lambda d: d["impact"]))
-    lost = [d for d in findings if d["finding"] == "unanswered"]
-    if lost and max(lost, key=lambda d: d["impact"])["p50_ms"] < STALL_MS:
-        return "http_aborted"
     return "network_partition"
 
 

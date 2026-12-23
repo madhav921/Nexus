@@ -38,7 +38,9 @@ C = IncidentCategory
 class Clause:
     tag: str
     weight: float
-    scope: str = "self"  # self | ref (evidence names component as failing dependency) | caller | host | any
+    scope: str = (
+        "self"  # self | ref (evidence names component as failing dependency) | caller | callee | host | any
+    )
     contra: bool = False
     label: str = ""
     unless: str = ""  # a contradiction is void when the component also has this tag
@@ -98,7 +100,7 @@ RULES: list[Rule] = [
         C.SERVICE_CRASH,
         (
             S("metric:availability:anomalous", 3, label="availability drop"),
-            S("metric:restarts:anomalous", 2, label="restarts"),
+            S("metric:restarts:anomalous", 3, label="restarts"),
             S("log:sig:crash", 2.5, label="crash/panic logs"),
             S(
                 "log:sig:conn_refused",
@@ -161,6 +163,7 @@ RULES: list[Rule] = [
             S("log:sig:saturation", 2, label="worker/queue saturation logs"),
             S("metric:latency_p99_ms:anomalous", 1),
             X("metric:cpu_utilization:normal", 3, label="CPU normal"),
+            X("metric:restarts:anomalous", 4, label="restarted: start-up explains the CPU use"),
         ),
         ("metric:cpu_utilization:threshold", "metric:cpu_utilization:anomalous"),
         "{c} is CPU-saturated; requests queue and time out.",
@@ -214,6 +217,8 @@ RULES: list[Rule] = [
             S("trace:caller_only_error:dominant", 2),
             S("trace:unanswered", 2.5, label="calls fail without reaching the dependency"),
             S("trace:unanswered:dominant", 1.5),
+            X("metric:availability:anomalous", 4, scope="callee", label="the dependency itself is down"),
+            X("metric:restarts:anomalous", 4, scope="callee", label="the dependency itself restarted"),
         ),
         ("trace:link_slow", "trace:unanswered_stall", "trace:caller_only_error", "trace:unanswered"),
         "Calls from {c} to a dependency are delayed, dropped or altered between the two services.",
@@ -354,6 +359,13 @@ class EvidenceIndex:
         if clause.scope == "caller":
             callers = graph.up.get(component, set())
             return [e for c in callers for e in self.by_tag_service.get((clause.tag, c), [])]
+        if clause.scope == "callee":  # dependencies this component's own call evidence points at
+            callees = {
+                e.data["dependency"]
+                for e in self.evidence.values()
+                if e.service == component and e.data.get("finding") and e.data.get("dependency")
+            }
+            return [e for c in sorted(callees) for e in self.by_tag_service.get((clause.tag, c), [])]
         return self.by_tag.get(clause.tag, [])
 
     def components(self) -> set[str]:

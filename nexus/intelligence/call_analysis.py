@@ -62,6 +62,8 @@ class _Sample:
 class _Window:
     link: dict[tuple[str, str], _Sample] = field(default_factory=lambda: defaultdict(_Sample))
     self_time: dict[tuple[str, str], _Sample] = field(default_factory=lambda: defaultdict(_Sample))
+    delegating: Counter[tuple[str, str]] = field(default_factory=Counter)  # runs that reached another service
+    alone: dict[tuple[str, str], list[int]] = field(default_factory=lambda: defaultdict(list))
     contexts: dict[tuple[str, str], Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     parents: Counter[tuple[str, str]] = field(default_factory=Counter)
     caller_only: dict[tuple[str, str], list[Span]] = field(default_factory=lambda: defaultdict(list))
@@ -120,9 +122,19 @@ def _scan(spans: list[Span]) -> _Window:
                 # The callee's span is missing (sampling, export loss): time cannot be split between both ends.
                 w.contexts[context][_UNKNOWN] += 1
             continue
-        self_ms = s.duration_ms - _covered_ms(kids)
-        sample = w.self_time[(s.service, s.name)]
-        sample.ms.append(max(self_ms, 0.0))
+        self_ms = max(s.duration_ms - _covered_ms(kids), 0.0)
+        if _is_database_layer(s, kids):
+            sample = w.link[(s.service, EXTERNAL)]
+        elif remote is not None and kind == "server":
+            # A proxy without client spans: its overhead cannot be told apart from the path to the callee.
+            sample = w.link[(s.service, remote.service)]
+        else:
+            sample = w.self_time[(s.service, s.name)]
+            if any(k.service != s.service or _kind(k) == "client" for k in kids):
+                w.delegating[(s.service, s.name)] += 1
+            else:
+                w.alone[(s.service, s.name)].append(len(sample.ms))
+        sample.ms.append(self_ms)
         sample.traces.append(s.trace_id)
         if failed and kind == "server" and not _downstream_failure(s, children):
             w.internal[s.service].append(s)
@@ -131,6 +143,17 @@ def _scan(spans: list[Span]) -> _Window:
 
 _SQL_VERBS = {"SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "COMMIT", "BEGIN"}
 _UNKNOWN = "?"
+
+
+def _is_database_layer(s: Span, kids: list[Span]) -> bool:
+    """Statement, commit or repository spans that wrap a database call: their own time is spent on the database."""
+    if _kind(s) != "internal":
+        return False
+    return (
+        s.name.split(" ", 1)[0] in _SQL_VERBS
+        or s.name.lower().endswith(".commit")
+        or any(k.service == s.service and k.name.split(" ", 1)[0] in _SQL_VERBS for k in kids)
+    )
 
 
 def _covered_ms(kids: list[Span]) -> float:
@@ -221,6 +244,9 @@ def analyze_calls(incident: list[Span], baseline: list[Span]) -> list[CallFindin
             out.append(f)
     per_service: dict[str, CallFinding] = {}
     for (svc, op), sample in inc.self_time.items():
+        if (svc, op) not in base.self_time and any(caller == svc for caller, _ in base.link):
+            continue  # used to forward every request; without a callee span the wait is not its own time
+        sample = _comparable(sample, (svc, op), base, inc)
         f = _slow("self_slow", svc, None, op, base.self_time.get((svc, op)), sample, inc.seconds)
         if f and (svc not in per_service or f.impact > per_service[svc].impact):
             per_service[svc] = f
@@ -272,6 +298,15 @@ def analyze_calls(incident: list[Span], baseline: list[Span]) -> list[CallFindin
         )
     out.sort(key=lambda f: (f.kind in LATENCY_KINDS, f.impact), reverse=True)
     return out
+
+
+def _comparable(sample: _Sample, op: tuple[str, str], base: _Window, inc: _Window) -> _Sample:
+    """Drop runs without any downstream call when the operation normally makes one: they waited for a lost call."""
+    if base.delegating[op] < 0.5 * len(base.self_time[op].ms):
+        return sample
+    alone = set(inc.alone.get(op, []))
+    keep = [i for i in range(len(sample.ms)) if i not in alone]
+    return _Sample([sample.ms[i] for i in keep], [sample.traces[i] for i in keep])
 
 
 LATENCY_KINDS = {"link_slow", "self_slow"}

@@ -203,6 +203,18 @@ async def traces_agent(state: InvestigationState, rt: InvestigationRuntime) -> l
     for e in evidence:
         if "trace:slow" in e.tags and set(topo.get(e.service or "", [])) & slow:
             e.tags = ["trace:slow_propagated"]
+    # Call-path analysis separates a service's own time from time lost on its calls. Where the calls explain the
+    # slowdown, long spans are a consequence and must not count as evidence of a slow service.
+    own = {f.service: f.impact for f in out.call_findings if f.kind == "self_slow"}
+    lost: dict[str, float] = {}
+    for f in out.call_findings:
+        if f.kind == "link_slow" or (f.kind == "unanswered" and float(f.detail["p50_ms"] or 0) >= STALL_MS):
+            lost[f.service] = max(lost.get(f.service, 0.0), f.impact)
+    if own or lost:
+        for e in evidence:
+            svc = e.service or ""
+            if "trace:slow" in e.tags and (svc not in own or lost.get(svc, 0.0) > own[svc]):
+                e.tags = ["trace:slow_propagated"]
     return evidence + _call_evidence(out.call_findings)
 
 

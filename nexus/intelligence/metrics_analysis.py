@@ -114,6 +114,8 @@ def analyze_metric(
     scale = max(b_mad, b_std, abs(b_mean) * 0.02, 1e-9)
     direction = "down" if name in LOWER_IS_WORSE else "up"
     extreme = float(np.percentile(inc, 90)) if direction == "up" else float(np.percentile(inc, 10))
+    if name == "restarts":
+        extreme = float(inc.max())  # one restart late in the window is still a restart
     robust_z = (extreme - b_med) / scale
     ratio = (float(inc.mean()) + 1e-9) / (b_mean + 1e-9)
     breach = False
