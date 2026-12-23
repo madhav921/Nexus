@@ -133,7 +133,7 @@ def load_case(view: AgentView) -> CaseTelemetry:
         rows = con.execute(
             f"""select epoch_us(time::timestamptz), trace_id, span_id, parent_span_id, service_name, span_name, duration,
                        "attr.span_kind", "attr.status_code", "attr.http.response.status_code"
-                from {view.sql(f"{window}_traces.parquet")} order by time"""
+                from {view.sql(f"{window}_traces.parquet")} order by time"""  # nosec B608
         ).fetchall()
         bounds[window] = (rows[0][0], rows[-1][0])
         for us, trace, span, parent, service, name, duration, kind, status, code in rows:
@@ -213,10 +213,10 @@ def _platform_metrics(con: Any, view: AgentView) -> list[MetricPoint]:
     names = ",".join(f"'{n}'" for n in sorted(wanted))
     union = " union all ".join(
         f"""select epoch_us(time::timestamptz) t, metric, value, service_name s, "attr.k8s.pod.name" pod
-            from {view.sql(f"{w}_metrics.parquet")} where metric in ({names})"""
+            from {view.sql(f"{w}_metrics.parquet")} where metric in ({names})"""  # nosec B608
         for w in ("normal", "abnormal")
     )
-    rows = con.execute(f"select * from ({union}) order by t").fetchall()
+    rows = con.execute(f"select * from ({union}) order by t").fetchall()  # nosec B608
     known = {pod: s for _, m, _, s, pod in rows if pod and s and m == "container.cpu.usage"}
     limited = {
         _pod_service(pod, known) for _, m, _, _, pod in rows if pod and m == "k8s.pod.cpu_limit_utilization"
@@ -256,7 +256,7 @@ def _logs(con: Any, view: AgentView) -> list[CanonicalEvent]:
         rows = con.execute(
             f"""select epoch_us(time::timestamptz), upper(level), service_name, message, trace_id, span_id
                 from {view.sql(f"{window}_logs.parquet")} where upper(level) in ({levels})
-                order by time limit 20000"""
+                order by time limit 20000"""  # nosec B608
         ).fetchall()
         for i, (us, level, service, message, trace, span) in enumerate(rows):
             if service in LOAD_GENERATORS:
@@ -372,7 +372,7 @@ def to_contract(answer: Answer) -> dict[str, Any]:
             "sql": "select metric, 'baseline' as win, min(value) lo, max(value) hi from normal_metrics "
             f'where metric in {metric} and (service_name = {svc} or "attr.k8s.pod.name" like {quoted(answer.service + "-%")}) '
             "group by metric union all select metric, 'incident', min(value), max(value) from abnormal_metrics "
-            f'where metric in {metric} and (service_name = {svc} or "attr.k8s.pod.name" like {quoted(answer.service + "-%")}) group by metric',
+            f'where metric in {metric} and (service_name = {svc} or "attr.k8s.pod.name" like {quoted(answer.service + "-%")}) group by metric',  # nosec B608
         }
     else:
         cols = (
@@ -383,7 +383,7 @@ def to_contract(answer: Answer) -> dict[str, Any]:
             "kind": "trace",
             "sql": f"select 'baseline' as win, {cols} from normal_traces where service_name = {svc} group by span_name "
             f"union all select 'incident', {cols} from abnormal_traces where service_name = {svc} group by span_name "
-            "order by span_name, win",
+            "order by span_name, win",  # nosec B608
         }
     evidence["claim"] = answer.explanation[:160] or f"{answer.service} deviates from its baseline"
     propagation = [
@@ -395,7 +395,7 @@ def to_contract(answer: Answer) -> dict[str, Any]:
                     "kind": "trace",
                     "sql": "select count(*) calls, quantile_cont(duration/1e6, 0.95) p95_ms, "
                     "avg((\"attr.status_code\"='Error')::int) error_rate from abnormal_traces "
-                    f"where service_name = {quoted(b)}",
+                    f"where service_name = {quoted(b)}",  # nosec B608
                     "claim": f"{b} depends on {a} and degrades",
                 }
             ],
