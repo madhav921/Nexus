@@ -101,7 +101,7 @@ class ZeekSource(IngestionSource):
         src, dst = rec.get("id.orig_h"), rec.get("id.resp_h")
         sport, dport = _int(rec.get("id.orig_p")), _int(rec.get("id.resp_p"))
         proto = rec.get("proto") or ("udp" if log_type == "dns" else "tcp")
-        attrs: dict[str, Any] = {"uid": rec.get("uid"), "zeek_log": log_type}
+        attrs: dict[str, Any] = {"uid": rec.get("uid"), "zeek_log": log_type, "proto": proto}
         etype, sev, msg = EventType.NETWORK_CONNECTION, Severity.INFO, ""
         if log_type == "conn":
             attrs.update(
@@ -337,6 +337,7 @@ class CICIDS2017Source(IngestionSource):
             host=src,
             attributes={
                 "label": label,
+                "proto": {6: "tcp", 17: "udp"}.get(proto, str(proto)),
                 "flow_duration": rec.get("Flow Duration"),
                 "fwd_packets": rec.get("Total Fwd Packets"),
                 "bwd_packets": rec.get("Total Backward Packets"),

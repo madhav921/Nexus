@@ -204,6 +204,16 @@ def cmd_eval_openrca2(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_eval_iot23(args: argparse.Namespace) -> int:
+    from nexus.evaluation.iot23 import render_summary, run, write_results
+
+    report = run(args.split, args.workers)
+    path = write_results(report, args.out)
+    print(render_summary(report))
+    print(f"wrote {path}", file=sys.stderr)
+    return 0
+
+
 def cmd_eval_cicids(args: argparse.Namespace) -> int:
     from nexus.evaluation.cicids import evaluate_files, write_cicids_report
 
@@ -337,6 +347,11 @@ def main(argv: list[str] | None = None) -> int:
     eo.add_argument("--cache-dir", default=None, help="Hugging Face cache directory")
     eo.add_argument("--out", default="reports")
 
+    ei = sub.add_parser("eval-iot23", help="score the network analytics on IoT-23 (labelled Zeek logs)")
+    ei.add_argument("--split", choices=["dev", "test"], default="dev")
+    ei.add_argument("--workers", type=int, default=2)
+    ei.add_argument("--out", default="reports")
+
     ca = sub.add_parser("create-admin", help="create an admin user and tenant (password from prompt or env)")
     ca.add_argument("--email", required=True)
     ca.add_argument("--organisation", default="Nexus")
@@ -365,6 +380,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_migrate(args)
     if args.cmd == "eval-cicids":
         return cmd_eval_cicids(args)
+    if args.cmd == "eval-iot23":
+        return cmd_eval_iot23(args)
     if args.cmd == "eval-openrca2":
         return cmd_eval_openrca2(args)
     if args.cmd == "mcp":
