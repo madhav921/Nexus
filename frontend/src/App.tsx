@@ -17,10 +17,10 @@ const Terminal = lazy(() => import("./pages/Terminal"));
 
 export const NAV = [
   { to: "/", label: "Ops terminal", icon: Activity },
+  { to: "/network", label: "Network traffic", icon: Radar },
   { to: "/overview", label: "Incident overview", icon: LayoutDashboard },
   { to: "/incidents", label: "Incidents", icon: Siren },
   { to: "/approvals", label: "Remediation approvals", icon: CheckCheck },
-  { to: "/network", label: "Network security", icon: Radar },
   { to: "/knowledge", label: "Historical search", icon: BookOpen },
   { to: "/integrations", label: "Integration health", icon: PlugZap },
   { to: "/evaluations", label: "Evaluation", icon: FlaskConical },

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, post, type Action, type Json } from "../api";
 import { Badge, Card, ErrorBox, fmt, useApi } from "../components";
@@ -50,9 +50,11 @@ export function Network() {
       setErr((e as Error).message);
     }
   };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- first load only; the button re-runs it
+  useEffect(() => { void run(); }, []);
   return (
     <>
-      <h1>Network security events</h1>
+      <h1>Network traffic findings</h1>
       <ErrorBox error={err} />
       <Card title="Analyse Zeek and Suricata telemetry" actions={<div className="row">
         <select value={hours} onChange={(e) => setHours(Number(e.target.value))}>{[1, 6, 24, 72].map((h) => <option key={h} value={h}>last {h}h</option>)}</select>

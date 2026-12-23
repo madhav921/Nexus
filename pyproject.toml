@@ -1,7 +1,7 @@
 [project]
 name = "nexus-incident-intelligence"
 version = "0.1.0"
-description = "Agentic AI incident intelligence platform for multi-signal telemetry correlation, evidence-backed root cause analysis, network investigation and verified remediation."
+description = "Network Event eXamination and Understanding System: explains misbehaving devices and failing service connections from Zeek, Suricata and OpenTelemetry data, with evidence and verified fixes."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }

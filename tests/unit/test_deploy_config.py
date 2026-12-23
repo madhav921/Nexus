@@ -90,4 +90,4 @@ def test_bundled_sample_is_complete() -> None:
     known = {e["evidence_id"] for e in sample["evidence"]}
     cited = {e for h in sample["report"]["hypotheses"] for e in h["supporting_evidence"]}
     assert cited and cited <= known
-    assert sample["report"]["top_hypothesis"]["category"] == "db_connection_exhaustion"
+    assert sample["report"]["top_hypothesis"]["category"] == "suspicious_dns"

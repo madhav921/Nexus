@@ -1,13 +1,18 @@
 # Evaluation
 
-Nexus is evaluated in two ways. They answer different questions:
+Nexus is evaluated in three ways. They answer different questions. The procedure is in [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
 
 | | Data | Question |
 |---|---|---|
+| [IoT-23](../reports/iot23.md) | public, Zeek logs of real malware | Does it notice infected devices from families it has not seen? F1 **0.967** on 12 held-out captures, a tie with a simple connection-count rule |
 | [OpenRCA 2.0](../reports/openrca2.md) | public, 455 injected faults, authors' scorer | How often is the root cause right on cases Nexus has not seen? **66.5%** exact match on 296 held-out cases |
 | Synthetic suite (below) | Nexus' own simulator, 80 scenarios | Did a change break something that used to work? |
 
 ```bash
+nexus eval-iot23 --split dev                      # tuning happens here only
+nexus eval-iot23 --split test --out out           # held out; do not tune on it
+python scripts/iot23_report.py                    # tables behind reports/iot23.md
+
 pip install -e ".[openrca2]"
 nexus eval-openrca2 --split dev                   # tuning happens here only
 nexus eval-openrca2 --split test --out out        # held out; do not tune on it

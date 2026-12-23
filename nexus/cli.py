@@ -293,7 +293,9 @@ def cmd_migrate(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="nexus", description="Agentic incident intelligence")
+    p = argparse.ArgumentParser(
+        prog="nexus", description="Network Event eXamination and Understanding System"
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
 
     a = sub.add_parser("analyze", help="investigate local log files (no infrastructure needed)")
