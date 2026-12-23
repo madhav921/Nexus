@@ -48,7 +48,7 @@ AGENT_FILES = frozenset(f"{w}_{s}.parquet" for w in ("normal", "abnormal") for s
 # Traffic generators are not services of the system under test (scorer contract).
 LOAD_GENERATORS = frozenset({"loadgenerator", "load-generator", "locust", "wrk2", "dsb-wrk2", "k6"})
 BUCKET_S = 10
-APPROACHES = ("baseline", "nexus_before", "nexus")
+APPROACHES = ("baseline", "nexus_no_callpath", "nexus")
 
 
 # ----------------------------------------------------------------------------- dataset and split

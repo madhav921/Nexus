@@ -23,7 +23,7 @@ import numpy as np
 from nexus.domain.telemetry import Span, SpanStatus
 
 MIN_CALLS = 3
-MIN_SHIFT_MS = 20.0
+MIN_SHIFT_MS = 50.0
 EXTERNAL = "external"  # callee without its own spans (typically a database)
 STALL_MS = 10_000.0
 
@@ -63,6 +63,7 @@ class _Window:
     link: dict[tuple[str, str], _Sample] = field(default_factory=lambda: defaultdict(_Sample))
     self_time: dict[tuple[str, str], _Sample] = field(default_factory=lambda: defaultdict(_Sample))
     delegating: Counter[tuple[str, str]] = field(default_factory=Counter)  # runs that reached another service
+    database_ops: set[tuple[str, str]] = field(default_factory=set)
     forwarded: Counter[str] = field(default_factory=Counter)  # server spans whose child is another service
     alone: dict[tuple[str, str], list[int]] = field(default_factory=lambda: defaultdict(list))
     contexts: dict[tuple[str, str], Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
@@ -77,7 +78,8 @@ class _Window:
     seconds: float = 1.0
 
 
-def _scan(spans: list[Span]) -> _Window:
+def _scan(spans: list[Span], database_ops: frozenset[tuple[str, str]] = frozenset()) -> _Window:
+    """``database_ops``: operations known to wrap database calls, also when a run times out before its statement."""
     w = _Window()
     spans = [s for s in spans if _kind(s)]
     if not spans:
@@ -126,7 +128,8 @@ def _scan(spans: list[Span]) -> _Window:
         self_ms = max(s.duration_ms - _covered_ms(kids), 0.0)
         if kind == "server" and remote is not None:
             w.forwarded[s.service] += 1
-        if _is_database_layer(s, kids, parent):
+        if (s.service, s.name) in database_ops or _is_database_layer(s, kids, parent):
+            w.database_ops.add((s.service, s.name))
             sample = w.link[(s.service, EXTERNAL)]
         elif remote is not None and kind == "server":
             # A proxy without client spans: its overhead cannot be told apart from the path to the callee.
@@ -233,7 +236,8 @@ def _slow(
 
 def analyze_calls(incident: list[Span], baseline: list[Span]) -> list[CallFinding]:
     """Findings ordered by impact within latency kinds and error kinds. Empty without a comparable baseline."""
-    base, inc = _scan(baseline), _scan(incident)
+    base = _scan(baseline)
+    inc = _scan(incident, frozenset(base.database_ops))
     out: list[CallFinding] = []
     for (caller, callee), sample in inc.link.items():
         f = _slow(

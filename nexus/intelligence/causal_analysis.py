@@ -110,7 +110,7 @@ RULES: list[Rule] = [
                 label="callers report connection refused to this service",
             ),
             S("trace:origin", 1.5),
-            S("trace:unanswered", 2, scope="ref", label="calls to this service fail without reaching it"),
+            S("trace:unanswered", 2, scope="caller", label="callers get no answer from a dependency"),
             X(
                 "metric:availability:normal",
                 3,
@@ -363,12 +363,8 @@ class EvidenceIndex:
         if clause.scope == "caller":
             callers = graph.up.get(component, set())
             return [e for c in callers for e in self.by_tag_service.get((clause.tag, c), [])]
-        if clause.scope == "callee":  # dependencies this component's own call evidence points at
-            callees = {
-                e.data["dependency"]
-                for e in self.evidence.values()
-                if e.service == component and e.data.get("finding") and e.data.get("dependency")
-            }
+        if clause.scope == "callee":
+            callees = graph.down.get(component, set())
             return [e for c in sorted(callees) for e in self.by_tag_service.get((clause.tag, c), [])]
         return self.by_tag.get(clause.tag, [])
 

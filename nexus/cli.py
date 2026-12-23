@@ -330,8 +330,8 @@ def main(argv: list[str] | None = None) -> int:
     eo.add_argument(
         "--approaches",
         nargs="+",
-        default=["baseline", "nexus_before", "nexus"],
-        choices=["baseline", "nexus_before", "nexus"],
+        default=["baseline", "nexus_no_callpath", "nexus"],
+        choices=["baseline", "nexus_no_callpath", "nexus"],
     )
     eo.add_argument("--workers", type=int, default=2)
     eo.add_argument("--cache-dir", default=None, help="Hugging Face cache directory")
