@@ -1,0 +1,12 @@
+name: probe
+on: { push: { branches: ["bench/probe"] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - run: uv venv -p 3.12 && uv pip install -q -e .
+      - run: .venv/bin/python .probe/explore.py
