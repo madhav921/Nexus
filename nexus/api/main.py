@@ -12,8 +12,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from nexus import __version__
@@ -163,11 +162,9 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     static = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if static.is_dir():
-        app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")
-
-        @app.get("/{path:path}", include_in_schema=False)
-        async def spa(path: str) -> FileResponse:
-            return FileResponse(static / "index.html")
+        # On Vercel these files are promoted to the CDN (pyproject: tool.vercel.fastapi.static), so the home
+        # page does not wait for a function cold start. Client-side routes fall back to index.html.
+        app.frontend("/", directory=static, fallback="index.html")
 
     return app
 

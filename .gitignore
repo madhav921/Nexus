@@ -23,6 +23,3 @@ datasets/
 !examples/*.log
 dump.rdb
 .vercel
-
-# frontend build copied for the Vercel CDN
-/public/

@@ -91,3 +91,7 @@ markers = [
 [tool.vercel]
 # Vercel's FastAPI preset routes every path to this ASGI app (no rewrites needed).
 entrypoint = "api.index:app"
+
+[tool.vercel.fastapi.static]
+# The UI is public and vercel.json sets its security headers, so the CDN may serve it although the app has middleware.
+cdn = true

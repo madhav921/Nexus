@@ -71,17 +71,18 @@ def test_startup_error_summary_redacts_credentials() -> None:
 
 
 def test_cdn_served_ui_keeps_the_security_headers() -> None:
-    """The home page is copied to public/ and served by the CDN, bypassing the ASGI header middleware."""
+    """The UI is served by the CDN, bypassing the ASGI header middleware."""
+    import tomllib
+
     from nexus.api.middleware import SECURITY_HEADERS
 
+    py = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert py["tool"]["vercel"]["fastapi"]["static"]["cdn"] is True
     cfg = json.loads((ROOT / "vercel.json").read_text())
-    assert "../public" in cfg["buildCommand"]
-    want = {k.decode(): v.decode() for k, v in SECURITY_HEADERS if k != b"cache-control"}
-    for source in ("/", "/assets/(.*)"):
-        got = {
-            h["key"]: h["value"] for h in next(r for r in cfg["headers"] if r["source"] == source)["headers"]
-        }
-        assert want.items() <= got.items(), source
+    got = {h["key"]: h["value"] for h in next(r for r in cfg["headers"] if r["source"] == "/(.*)")["headers"]}
+    assert {
+        k.decode(): v.decode() for k, v in SECURITY_HEADERS if k != b"cache-control"
+    }.items() <= got.items()
 
 
 def test_bundled_sample_is_complete() -> None:

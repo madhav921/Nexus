@@ -101,7 +101,7 @@ The database is Supabase PostgreSQL (pgvector) in the same region (Mumbai: Verce
      console error, or API response >= 400.
 
 Failure behaviour:
-- The home page is copied to `public/` at build time, so Vercel's CDN serves it without starting the function. It shows
+- Vercel's CDN serves the home page without starting the function (`[tool.vercel.fastapi.static] cdn = true`). It shows
   a bundled sample investigation, labelled as synthetic (`scripts/build_sample_investigation.py`), and a notice when
   `/ready` fails.
 - A Supabase free project pauses when idle. `demo-smoke.yml` reads `/ready` three times a week to prevent that, and
