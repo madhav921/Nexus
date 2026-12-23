@@ -9,7 +9,11 @@ It works on reliability incidents (pool exhaustion, bad deploys, crashes, leaks,
 failures) and on network-security events from Zeek and Suricata (DNS tunnelling, scans, brute force, IDS
 alerts, lateral movement), using one investigation engine, one evidence model and one evaluation harness.
 
-**Live demo:** https://nexus-incident-intelligence-three.vercel.app — register any email, then pick a scenario under *Fault-injection demo* and press *Run* (synthetic data, free-tier hosting).
+**Live demo:** https://nexus-incident-intelligence-three.vercel.app — register any email, then pick a scenario under *Fault-injection demo* and press *Run* (synthetic data, free-tier hosting). The home page shows a sample investigation without signing in.
+
+**Tested on public data:** on 296 held-out cases of [OpenRCA 2.0](https://arxiv.org/abs/2606.27154), Nexus names the exact
+service and fault type in **66.5%** (95% CI 61.0–71.7%) without an LLM. A loudest-service baseline gets 14.5%.
+[Method, failures and limitations](reports/openrca2.md)
 
 ![Ops terminal](docs/screenshots/ops-terminal.png)
 
@@ -39,7 +43,8 @@ receipts. Nexus separates **observed facts**, **derived correlations**, **AI-gen
   LogHub (HDFS, BGL, Spark, Zookeeper), Zeek (JSON/TSV), Suricata `eve.json`, CIC-IDS2017 flows, deployment/config
   changes, GitHub deployments/commits, Prometheus exports, optional Kafka stream. Malformed records are quarantined.
 - **Deterministic intelligence first** — Drain3 template mining and novelty, robust-z metric anomalies with onset
-  and trend detection, trace failure-origin and propagation analysis, change correlation against per-service onset,
+  and trend detection, trace failure-origin and propagation analysis, call-path analysis that separates time lost
+  inside a service from time lost between services, change correlation against per-service onset,
   network analytics with Community ID cross-sensor correlation. Works with no LLM at all.
 - **Agentic investigation (LangGraph)** — triage → parallel specialist agents → evidence aggregation → hypothesis
   generation/validation → bounded re-investigation → report → remediation → human approval (interrupt) →
@@ -59,8 +64,8 @@ receipts. Nexus separates **observed facts**, **derived correlations**, **AI-gen
 - **Security** — Argon2id, short-lived JWT + rotating refresh tokens with reuse detection, RBAC (admin/user/viewer),
   tenant isolation, rate limiting, size limits, security headers, upload validation, redaction before any data
   leaves the process, prompt-injection delimiting.
-- **Evaluation** — 80-scenario seeded benchmark (standard, hard with signal dropout, healthy controls) comparing
-  direct log analysis, RAG-only and Nexus.
+- **Evaluation** — the public OpenRCA 2.0 benchmark with the authors' scorer, plus a synthetic 80-scenario regression
+  suite (standard, hard with signal dropout, healthy controls).
 - **UI** — dashboard, incidents, live investigation progress (SSE), hypotheses, timeline, evidence explorer,
   service topology, remediation approvals, network findings, historical search, integration health, evaluation.
 
@@ -291,6 +296,30 @@ Interactive docs at `/docs` (disabled in production). Main groups (all under `/a
 
 ## 13. Evaluation
 
+### Public benchmark: OpenRCA 2.0
+
+455 recorded fault injections in three microservice systems, scored with the authors' own scorer. Rules were tuned on 159
+development cases; the 296 test cases were run once, after the code was frozen. No LLM, no API key.
+
+| 296 held-out cases | loudest service | Nexus, call-path analysis off | Nexus |
+|---|---|---|---|
+| exact root cause (service + fault type) | 14.5% | 21.6% | **66.5%** |
+| correct service | 48.0% | 68.2% | **88.2%** |
+| propagation graph, edge F1 | 43.8% | 60.5% | **75.6%** |
+
+```bash
+pip install -e ".[openrca2]" && nexus eval-openrca2 --split test --out out
+```
+
+The faults are injected, and the test cases come from the same three systems as the development cases, so this does not
+predict accuracy on a new system or in production. Method, failure analysis and limitations:
+[reports/openrca2.md](reports/openrca2.md).
+
+### Synthetic regression suite (Nexus' own simulator)
+
+> These scenarios and the rules that solve them have the same author. A perfect score means nothing broke. It is **not** an
+> accuracy claim.
+
 `nexus benchmark` runs 80 seeded scenarios: 60 standard faults across 14 categories, 15 hard cases (weaker faults,
 distractor deploys to symptom services, and dropped signals — no traces, no target metrics, no target logs, no
 change events) and 5 healthy controls. Latest deterministic run (from `reports/benchmark.md`):
@@ -327,7 +356,7 @@ deployment; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for a production checkl
 
 ## 16. Limitations
 
-- The benchmark is synthetic (see above). Real-world accuracy has not been measured on labelled production incidents.
+- Accuracy is measured on injected faults (OpenRCA 2.0) and simulated ones, not on labelled production incidents.
 - Live OpenSearch/Prometheus/Tempo adapters, Fluent Bit network shipping and the Kafka consumer are exercised against
   real containers in the `live-backends` workflow, with synthetic OTLP/Zeek/Suricata input. The Astronomy Shop
   live-mode loop (real traffic, `paymentFailure` flag) runs in the `astronomy-shop` workflow with the demo's minimal

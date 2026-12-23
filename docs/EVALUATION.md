@@ -1,6 +1,20 @@
 # Evaluation
 
-## What is measured
+Nexus is evaluated in two ways. They answer different questions:
+
+| | Data | Question |
+|---|---|---|
+| [OpenRCA 2.0](../reports/openrca2.md) | public, 455 injected faults, authors' scorer | How often is the root cause right on cases Nexus has not seen? **66.5%** exact match on 296 held-out cases |
+| Synthetic suite (below) | Nexus' own simulator, 80 scenarios | Did a change break something that used to work? |
+
+```bash
+pip install -e ".[openrca2]"
+nexus eval-openrca2 --split dev                   # tuning happens here only
+nexus eval-openrca2 --split test --out out        # held out; do not tune on it
+python scripts/openrca2_report.py                 # tables behind reports/openrca2.md
+```
+
+## Synthetic suite: what is measured
 `nexus benchmark` (also `POST /api/v1/evaluations/run`, and the `evaluation.yml` workflow) runs every scenario
 through three approaches on identical telemetry:
 

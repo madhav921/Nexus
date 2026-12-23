@@ -9,6 +9,7 @@ __pycache__/
 *.sqlite
 data/
 reports/*.json
+!reports/openrca2_*.json
 !reports/.gitkeep
 .mypy_cache/
 .ruff_cache/
