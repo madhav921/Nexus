@@ -1,0 +1,23 @@
+name: devrun
+on: { push: { branches: ["bench/dev"] } }
+permissions: { contents: read }
+jobs:
+  dev:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - run: uv venv -q -p 3.12 && uv pip install -q -e ".[dev,openrca2]"
+      - run: .venv/bin/nexus eval-openrca2 --split dev  --approaches nexus --workers 4 --out reports
+      - run: |
+          .venv/bin/python - <<'PY'
+          import json
+          r=json.load(open("reports/openrca2_dev.json"))
+          print("DURATION",r["duration_s"]); print("SYS",json.dumps({s:{a:[v["cases"],v["exact_match"],v["any_service_hit"]] for a,v in d.items()} for s,d in r["per_system"].items()}))
+          print("KINDS",json.dumps(r["per_fault_kind"].get("nexus")))
+          for x in r["results"]:
+              if x["error"]: print("ERR",x["approach"],x["error"])
+              if x["approach"]=="nexus" and not x["exact_match"]:
+                  print("MISS",x["system"],x["truth"],"ans",x["answer"],"rank",x["trail"].get("ranked",[])[:4],"ev",[e[:170] for e in x["trail"].get("evidence",[])[:3]],x["trail"].get("errors"),x.get("parse_error"))
+          PY
